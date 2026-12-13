@@ -220,13 +220,21 @@ class ObservationsEndpoint:
             if not isinstance(record, dict):
                 statuses[index] = self._status(index, "rejected", None, None, ["malformed_envelope"])
                 continue
+            if _has_unstorable_value(record):
+                obs_id = record.get("observation_id")
+                statuses[index] = self._status(
+                    index,
+                    "rejected",
+                    None,
+                    obs_id if isinstance(obs_id, str) else None,
+                    ["unstorable_value"],
+                )
+                continue
             errors = envelope_v2.validate(record)
             found = CONTROL_KEYS.intersection(_keys_at_any_depth([record.get("raw_value"),
                                                                   record.get("normalized_value")]))
             if found:
                 errors = errors + [f"passive_only: workload keys {sorted(found)}"]
-            if _has_unstorable_value(record):
-                errors = errors + ["unstorable_value"]
             if errors:
                 statuses[index] = self._status(index, "rejected", None, record.get("observation_id"), errors)
                 continue

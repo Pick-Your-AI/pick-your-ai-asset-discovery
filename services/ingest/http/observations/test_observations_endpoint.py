@@ -255,8 +255,13 @@ def test_values_postgresql_cannot_store_are_rejected_per_record(tmp_path):
     nul_record_id = record(7, source_record_id="synthetic-record-\u0000")
     nul_record_id["idempotency_key"] = ep.envelope_v2.idempotency_key(
         TENANT, nul_record_id["source_id"], nul_record_id["source_record_id"])
-    bad = [nul_value, nul_key, surrogate, nan, infinity, nul_record_id]
-    r = post(e, body([record(1), *bad, record(8, raw_value={"label": "Example \U0001F600 CPU"})]))
+    surrogate_record_id = record(
+        8,
+        source_record_id="synthetic-record-\ud800",
+        idempotency_key=f"uad-idem-v1/{TENANT}/{'0' * 64}",
+    )
+    bad = [nul_value, nul_key, surrogate, nan, infinity, nul_record_id, surrogate_record_id]
+    r = post(e, body([record(1), *bad, record(9, raw_value={"label": "Example \U0001F600 CPU"})]))
     assert r.status == 202
     statuses = r.body["records"]
     assert [x["status"] for x in statuses] == ["accepted"] + ["rejected"] * len(bad) + ["accepted"]
