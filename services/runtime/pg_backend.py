@@ -1111,12 +1111,14 @@ def roll_history_partitions(conn: Any) -> list[str]:
     Migration 0008 seeds the current month plus two and has no DEFAULT
     partition, so history inserts fail once the window runs out. This calls
     the same bounded, idempotent ``SECURITY DEFINER`` rollover function with
-    the same window as 0008's seed, as ``uad_migrator`` (the role the
-    live-lab bootstrap already uses). Returns the partitions it created.
+    the same window as 0008's seed, as ``uad_migrator`` (with a bounded
+    ``lock_timeout`` so partition attachment does not queue ingest writes
+    indefinitely). Returns the partitions it created.
     """
     with conn.transaction():
         with conn.cursor() as cur:
             cur.execute("SET LOCAL ROLE uad_migrator")
+            cur.execute("SET LOCAL lock_timeout = '5s'")
             cur.execute(
                 """
                 SELECT user_data.ensure_observation_history_partitions(
@@ -1521,6 +1523,19 @@ def _serve_api_or_ingest_cli(host: str, port: int) -> int:
     return 0
 
 
+def _roll_history_partitions_cli() -> int:
+    pg_dsn = os.environ.get("UAD_PG_DSN", "")
+    if not pg_dsn:
+        raise RuntimeError("UAD_PG_DSN is required")
+    import psycopg  # noqa: PLC0415
+
+    with psycopg.connect(pg_dsn) as conn:
+        created = roll_history_partitions(conn)
+    if created:
+        print(f"[history-partitions] created {', '.join(created)}", file=sys.stderr, flush=True)
+    return 0
+
+
 def _serve_worker_cli() -> int:
     pg_dsn = os.environ.get("UAD_PG_DSN", "")
     if not pg_dsn:
@@ -1530,12 +1545,15 @@ def _serve_worker_cli() -> int:
     backend = PgBackedRuntimeBackend(tx_manager)
     worker = backend.build_worker(worker_id=os.environ.get("UAD_WORKER_ID", "alpha-live-lab-worker"))
 
-    def _connect() -> Any:
-        import psycopg  # noqa: PLC0415
+    rollover: HistoryPartitionRollover | None = None
+    if os.environ.get("UAD_HISTORY_PARTITION_ROLLOVER", "0") == "1":
+        def _connect() -> Any:
+            import psycopg  # noqa: PLC0415
 
-        return psycopg.connect(pg_dsn)
+            return psycopg.connect(pg_dsn)
 
-    rollover = HistoryPartitionRollover(_connect)
+        rollover = HistoryPartitionRollover(_connect)
+
     raw_tenants = os.environ.get("UAD_TENANT_IDS", f"{DEFAULT_TENANT_A},{DEFAULT_TENANT_B}")
     tenants = [t.strip() for t in raw_tenants.split(",") if t.strip()]
     ready_marker = Path(os.environ.get("UAD_WORKER_READY_FILE", "/run/uad-worker/ready"))
@@ -1552,7 +1570,8 @@ def _serve_worker_cli() -> int:
 
     last_err_log = 0.0
     while not stop.is_set():
-        rollover.run_if_due()
+        if rollover is not None:
+            rollover.run_if_due()
         try:
             worker.drain(tenants, max_messages=50)
             ready_marker.touch(exist_ok=True)
@@ -1848,6 +1867,7 @@ def _main_cli(argv: list[str] | None = None) -> int:
     )
 
     sub.add_parser("serve-ingest-worker")
+    sub.add_parser("roll-history-partitions")
     col = sub.add_parser("run-collector-agent")
     col.add_argument("--once", action="store_true")
 
@@ -1858,6 +1878,8 @@ def _main_cli(argv: list[str] | None = None) -> int:
         return _serve_api_or_ingest_cli(args.host, args.port)
     if args.command == "serve-ingest-worker":
         return _serve_worker_cli()
+    if args.command == "roll-history-partitions":
+        return _roll_history_partitions_cli()
     if args.command == "serve-dashboard":
         return _serve_dashboard_cli(args.host, args.port)
     if args.command == "serve-emulators":
