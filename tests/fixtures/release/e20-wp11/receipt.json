@@ -14,7 +14,7 @@
   "runbook_ref": "docs/release/rollback.md",
   "source": {
     "name": "universal-asset-discovery",
-    "commit_sha": "5355e5f887c586be973484cf47d84933de023852"
+    "commit_sha": "cb55f5f816305ad26d03044e66d7aeb274b83180"
   },
   "input_digests": {
     "schemas/observations/v1.json": "sha256:c7147eea501400f31445486aa0264b14b460fb93c7e19858c33b109c35a9c417",
