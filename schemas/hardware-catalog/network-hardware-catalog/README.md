@@ -18,5 +18,5 @@ Key rules:
 Verification:
 
 ```bash
-PYTHONPATH=packages /tmp/uad-pytest-venv/bin/pytest -p no:cacheprovider -q schemas/hardware-catalog/network-hardware-catalog/
+PYTHONPATH=packages python3 -B -m pytest -p no:cacheprovider -q schemas/hardware-catalog/network-hardware-catalog/
 ```

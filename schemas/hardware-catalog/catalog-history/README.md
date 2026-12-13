@@ -13,5 +13,5 @@ Reference schema and append-only bitemporal history store (`e08_wp27_catalog_his
 ## Verification
 
 ```sh
-PYTHONPATH=packages /tmp/uad-pytest-venv/bin/pytest -p no:cacheprovider -q schemas/hardware-catalog/catalog-history/
+PYTHONPATH=packages python3 -B -m pytest -p no:cacheprovider -q schemas/hardware-catalog/catalog-history/
 ```

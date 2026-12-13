@@ -84,7 +84,7 @@ Refusal codes: `invalid_operation_shape`, `unknown_operation`, `forbidden_target
 
 | Criterion / Testing Requirement | Artifact Evidence | Verification |
 | --- | --- | --- |
-| Historical catalog IDs remain referentially resolvable; time travel reconstructs previous accepted state | `HCH-001`..`HCH-006`; `test_historical_ids_remain_resolvable_and_time_travel`, `test_snapshot_id_resolution_and_not_yet_effective` | `PYTHONPATH=packages /tmp/uad-pytest-venv/bin/pytest -p no:cacheprovider -q schemas/hardware-catalog/catalog-history/` |
+| Historical catalog IDs remain referentially resolvable; time travel reconstructs previous accepted state | `HCH-001`..`HCH-006`; `test_historical_ids_remain_resolvable_and_time_travel`, `test_snapshot_id_resolution_and_not_yet_effective` | `PYTHONPATH=packages python3 -B -m pytest -p no:cacheprovider -q schemas/hardware-catalog/catalog-history/` |
 | Spec names exact input contract, expected output shape, and evidence/disposition for `catalog-history.json` | Input Contract, Expected Output Shape, and 14-row evidence table above | `test_spec_doc_covers_all_fixture_cases` |
 | Implementation or versioned contract passes named fixture cases | `tests/fixtures/uad/hardware-catalog/catalog-history.json` (14 cases) | `test_e08_wp27_catalog_history_fixture_cases` |
 | Testing requirements: replay late specification update, merge and unmerge, then compare two canonical as-of snapshots | `HCH-002`, `HCH-003`; `test_late_spec_update_merge_unmerge_and_compare_snapshots` | `test_e08_wp27_catalog_history.py` |

@@ -11,5 +11,5 @@ Product-level memory catalog contract for `hardware_catalog`.
 ## Verification
 
 ```sh
-PYTHONPATH=packages /tmp/uad-pytest-venv/bin/pytest -p no:cacheprovider -q schemas/hardware-catalog/memory-catalog/
+PYTHONPATH=packages python3 -B -m pytest -p no:cacheprovider -q schemas/hardware-catalog/memory-catalog/
 ```

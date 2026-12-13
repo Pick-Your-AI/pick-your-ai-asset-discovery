@@ -61,7 +61,7 @@ Refusals: `invalid_operation_shape`, `forbidden_target_collection`, `unapproved_
 
 | Criterion | Artifact Evidence | Verification |
 | --- | --- | --- |
-| Before/after records remain traceable and correction reason/source linked; concurrent edits fail safely | `CC-001`, `CC-003`, `CC-004`; `test_peer_reviewed_correction_preserves_immutable_lineage`, `test_concurrent_edits_fail_safely` | `PYTHONPATH=packages /tmp/uad-pytest-venv/bin/pytest -p no:cacheprovider -q packages/uad_hardware_catalog_corrections/` |
+| Before/after records remain traceable and correction reason/source linked; concurrent edits fail safely | `CC-001`, `CC-003`, `CC-004`; `test_peer_reviewed_correction_preserves_immutable_lineage`, `test_concurrent_edits_fail_safely` | `PYTHONPATH=packages python3 -B -m pytest -p no:cacheprovider -q packages/uad_hardware_catalog_corrections/` |
 | The spec names the exact input contract, expected output shape and evidence or disposition for the cases in `catalog-corrections.json` | Input contract, output shape, and 14-row fixture table above | Reviewer diff against `catalog-corrections.json` |
 | The implementation passes the named fixture cases | `tests/fixtures/uad/hardware-catalog/catalog-corrections.json` (14 cases) | `test_fixture_cases_replay` |
 | Testing requirements: synthetic authority roles, stale correction version, rollback, contradictory revised source | `CC-002`..`CC-008`; dedicated unit tests | `test_e08_wp25_catalog_corrections.py` |

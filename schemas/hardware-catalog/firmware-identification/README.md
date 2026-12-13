@@ -22,5 +22,5 @@ keeping device-installed firmware strictly in `user_data`.
 ## Enforcement
 
 ```sh
-PYTHONPATH=packages /tmp/uad-pytest-venv/bin/pytest -p no:cacheprovider -q schemas/hardware-catalog/firmware-identification/
+PYTHONPATH=packages python3 -B -m pytest -p no:cacheprovider -q schemas/hardware-catalog/firmware-identification/
 ```
