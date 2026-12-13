@@ -90,6 +90,8 @@ Every full offline harness run checks all 20 registered platform targets across 
 
 ## 7. Enforcement
 
+Run from the repository root using a Python 3.12+ environment with `pytest` installed.
+
 ```sh
-PYTHONPATH=packages /tmp/uad-pytest-venv/bin/pytest -p no:cacheprovider -q tests/contracts/test_e11_wp22_build_offline_platform_contract.py
+PYTHONPATH=packages python3 -B -m pytest -p no:cacheprovider -q tests/contracts/test_e11_wp22_build_offline_platform_contract.py
 ```
