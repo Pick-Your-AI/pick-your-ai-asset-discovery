@@ -9,6 +9,7 @@
 - **Receipt fixture:** [tests/fixtures/release/e20-wp13/receipt.json](../../tests/fixtures/release/e20-wp13/receipt.json)
 - **Evaluator & contract tests:** [tests/contracts/e20_wp13_and_verify_support_triage_and_intake_checklist.py](../../tests/contracts/e20_wp13_and_verify_support_triage_and_intake_checklist.py) · [tests/contracts/test_e20_wp13_and_verify_support_triage_and_intake_checklist.py](../../tests/contracts/test_e20_wp13_and_verify_support_triage_and_intake_checklist.py)
 - **ST01 contract tests (`#1509`):** [tests/contracts/test_e20_wp13_st01_support_triage_and_intake_checklist.py](../../tests/contracts/test_e20_wp13_st01_support_triage_and_intake_checklist.py)
+- **ST02 contract tests (`#1510`):** [tests/contracts/test_e20_wp13_st02_execute_support_procedures_fixtu.py](../../tests/contracts/test_e20_wp13_st02_execute_support_procedures_fixtu.py)
 
 > [!IMPORTANT]
 > This runbook and `tests/fixtures/release/e20-wp13/receipt.json` use **disposable synthetic evidence only**.
@@ -30,7 +31,9 @@ Every check in `tests/fixtures/release/e20-wp13/receipt.json` carries both `expe
 
 - **Product version (`version`):** `0.1.0-alpha.0+synthetic`
 - **Source repository:** `universal-asset-discovery`
-- **Pinned source commit SHA:** `5c3d69bb62a4d3696a2342df8a4ce5b4431de7d2`
+- **Pinned source commit SHA:** [8e5da5e1b51416461837ca30040263f22600a2ec](https://github.com/Pick-Your-AI/universal-asset-discovery/commit/8e5da5e1b51416461837ca30040263f22600a2ec)
+
+This merged commit contains all six inputs listed below with their recorded digests. The receipt retains the originally recorded SHA in `source.original_commit_sha` for traceability.
 
 | Pinned input path | SHA-256 digest |
 | --- | --- |
@@ -130,3 +133,15 @@ flowchart TD
 - `live-user-device-support-intake`: Live production user accounts, real physical device serials, or remote device access (`not_supported` per architectural and work-item constraints).
 - Automated remote remediation or compute workload execution during support triage (`not_supported`; `passive_discovery_only: true`, `compute_opt_in: false`).
 - Operational release sign-off (`operational_approval_granted: false`).
+
+## 9. Replay the Synthetic Checks
+
+From the repository root, run the evaluator, runbook, and fixture contract tests with pytest installed in your local Python environment.
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 PYTHONPATH=packages \
+  python3 -m pytest -p no:cacheprovider -q \
+  tests/contracts/test_e20_wp13_and_verify_support_triage_and_intake_checklist.py \
+  tests/contracts/test_e20_wp13_st01_support_triage_and_intake_checklist.py \
+  tests/contracts/test_e20_wp13_st02_execute_support_procedures_fixtu.py
+```
