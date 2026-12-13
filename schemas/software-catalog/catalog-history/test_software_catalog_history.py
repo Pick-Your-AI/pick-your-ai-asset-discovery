@@ -97,6 +97,82 @@ def test_license_correction_keeps_prior_assertions() -> None:
     assert before["view"]["advisories"] == ["ADV-L"]
 
 
+def test_historical_view_before_observation_is_unknown() -> None:
+    store = CatalogHistoryStore()
+    ingest = store.apply({
+        "operation": "ingest", "source": "observed", "at": "2026-05-01T00:00:00Z",
+        "entry": {"entry_id": "ent-o", "kind": "version", "product_id": "p-o"},
+    })
+    assert ingest["disposition"] == "accepted"
+
+    before = store.apply({
+        "operation": "historical_view", "entry_id": "ent-o",
+        "as_of": "2026-05-01T01:59:59+02:00",
+    })
+    assert before == {"disposition": "refused", "reason": "unknown_entry"}
+
+    boundary = store.apply({
+        "operation": "historical_view", "entry_id": "ent-o",
+        "as_of": "2026-05-01T02:00:00+02:00",
+    })
+    assert boundary["disposition"] == "accepted"
+    assert boundary["as_of"] == "2026-05-01T02:00:00+02:00"
+    assert boundary["view"]["source"] == "observed"
+    assert boundary["history_event_count"] == 1
+
+
+def test_historical_redirect_and_correction_use_instants() -> None:
+    store = CatalogHistoryStore()
+    ingest = store.apply({
+        "operation": "ingest", "source": "submitted", "at": "2026-05-01T00:00:00Z",
+        "entry": {"entry_id": "ent-t", "kind": "version", "product_id": "p-t",
+                  "license": "MIT", "advisories": ["ADV-T"]},
+    })
+    assert ingest["disposition"] == "accepted"
+    redirect = store.apply({
+        "operation": "redirect", "entry_id": "ent-t", "redirect_to": "ent-target",
+        "at": "2026-04-30T23:00:00-02:00",
+    })
+    assert redirect["disposition"] == "accepted"
+    assert redirect["event"]["at"] == "2026-04-30T23:00:00-02:00"
+    correction = store.apply({
+        "operation": "correct", "entry_id": "ent-t", "field": "license",
+        "new_value": "GPL-3.0", "at": "2026-05-01T03:30:00+02:00",
+    })
+    assert correction["disposition"] == "accepted"
+
+    for as_of, redirect_to, license_name, event_count in (
+        ("2026-05-01T00:59:59Z", None, "MIT", 1),
+        ("2026-05-01T01:00:00Z", "ent-target", "MIT", 2),
+        ("2026-05-01T01:29:59Z", "ent-target", "MIT", 2),
+        ("2026-05-01T01:30:00Z", "ent-target", "GPL-3.0", 3),
+    ):
+        result = store.apply({
+            "operation": "historical_view", "entry_id": "ent-t", "as_of": as_of,
+        })
+        assert result["disposition"] == "accepted", as_of
+        assert result["view"]["redirect_to"] == redirect_to, as_of
+        assert result["view"]["license"] == license_name, as_of
+        assert result["view"]["advisories"] == ["ADV-T"], as_of
+        assert result["history_event_count"] == event_count, as_of
+
+
+def test_invalid_timestamps_are_refused() -> None:
+    store = CatalogHistoryStore()
+    for timestamp in ("2026-02-30T00:00:00Z", "2026-05-01T00:00:00+00:60"):
+        ingest = store.apply({
+            "operation": "ingest", "source": "submitted", "at": timestamp,
+            "entry": {"entry_id": "ent-invalid", "kind": "version"},
+        })
+        assert ingest == {"disposition": "refused", "reason": "invalid_shape"}, timestamp
+
+        view = store.apply({
+            "operation": "historical_view", "entry_id": "ent-invalid", "as_of": timestamp,
+        })
+        assert view == {"disposition": "refused", "reason": "invalid_shape"}, timestamp
+    assert store.events == []
+
+
 def test_dedup_rollback_splits_again() -> None:
     store = CatalogHistoryStore()
     for entry_id, source, at in (

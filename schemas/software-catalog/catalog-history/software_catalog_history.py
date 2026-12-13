@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 CONTRACT_VERSION = "1.0.0"
@@ -34,7 +35,10 @@ VALID_KINDS = ("edition", "version", "build")
 FORBIDDEN_KEY_SUBSTRINGS = ("tenant", "device", "install", "serial", "user")
 
 _ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
-_AS_OF_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$")
+_TIMESTAMP_RE = re.compile(
+    r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)",
+    re.ASCII,
+)
 
 
 def find_forbidden_keys(payload: Any) -> list[str]:
@@ -52,8 +56,13 @@ def find_forbidden_keys(payload: Any) -> list[str]:
     return sorted(set(found))
 
 
-def _checked_at(at: Any) -> str | None:
-    return at if isinstance(at, str) and _AS_OF_RE.fullmatch(at) else None
+def _parse_at(at: Any) -> datetime | None:
+    if not isinstance(at, str) or not _TIMESTAMP_RE.fullmatch(at):
+        return None
+    try:
+        return datetime.fromisoformat(at)
+    except ValueError:
+        return None
 
 
 @dataclass
@@ -78,8 +87,7 @@ class CatalogHistoryStore:
         source = operation.get("source")
         if not isinstance(entry, dict):
             return {"disposition": "refused", "reason": "invalid_shape"}
-        at = _checked_at(operation.get("at"))
-        if at is None:
+        if _parse_at(at) is None:
             return {"disposition": "refused", "reason": "invalid_shape"}
         if source not in VALID_SOURCES:
             return {"disposition": "refused", "reason": "invalid_source"}
@@ -116,8 +124,7 @@ class CatalogHistoryStore:
         record = self.entries.get(entry_id)
         if record is None:
             return {"disposition": "refused", "reason": "unknown_entry"}
-        at = _checked_at(at)
-        if at is None:
+        if _parse_at(at) is None:
             return {"disposition": "refused", "reason": "invalid_shape"}
         from_state = operation.get("from_state")
         if from_state is not None and record["state"] != from_state:
@@ -134,8 +141,7 @@ class CatalogHistoryStore:
         record = self.entries.get(entry_id)
         if record is None:
             return {"disposition": "refused", "reason": "unknown_entry"}
-        at = _checked_at(at)
-        if at is None:
+        if _parse_at(at) is None:
             return {"disposition": "refused", "reason": "invalid_shape"}
         field = operation.get("field")
         if field not in ("license", "product_id", "state"):
@@ -153,8 +159,7 @@ class CatalogHistoryStore:
         record = self.entries.get(entry_id)
         if record is None:
             return {"disposition": "refused", "reason": "unknown_entry"}
-        at = _checked_at(at)
-        if at is None:
+        if _parse_at(at) is None:
             return {"disposition": "refused", "reason": "invalid_shape"}
         replaced_by = str(operation.get("replaced_by") or "")
         if not replaced_by:
@@ -169,8 +174,7 @@ class CatalogHistoryStore:
         record = self.entries.get(entry_id)
         if record is None:
             return {"disposition": "refused", "reason": "unknown_entry"}
-        at = _checked_at(at)
-        if at is None:
+        if _parse_at(at) is None:
             return {"disposition": "refused", "reason": "invalid_shape"}
         source_release = operation.get("source_release")
         if not isinstance(source_release, dict):
@@ -185,8 +189,7 @@ class CatalogHistoryStore:
         record = self.entries.get(entry_id)
         if record is None:
             return {"disposition": "refused", "reason": "unknown_entry"}
-        at = _checked_at(at)
-        if at is None:
+        if _parse_at(at) is None:
             return {"disposition": "refused", "reason": "invalid_shape"}
         redirect_to = str(operation.get("redirect_to") or "")
         if not redirect_to:
@@ -201,8 +204,7 @@ class CatalogHistoryStore:
         record = self.entries.get(entry_id)
         if record is None:
             return {"disposition": "refused", "reason": "unknown_entry"}
-        at = _checked_at(at)
-        if at is None:
+        if _parse_at(at) is None:
             return {"disposition": "refused", "reason": "invalid_shape"}
         merge_into = str(operation.get("merge_into") or "")
         if merge_into not in self.entries or merge_into == entry_id:
@@ -217,8 +219,7 @@ class CatalogHistoryStore:
         record = self.entries.get(entry_id)
         if record is None:
             return {"disposition": "refused", "reason": "unknown_entry"}
-        at = _checked_at(at)
-        if at is None:
+        if _parse_at(at) is None:
             return {"disposition": "refused", "reason": "invalid_shape"}
         merged_into = record["merged_into"]
         record["merged_into"] = None
@@ -227,7 +228,7 @@ class CatalogHistoryStore:
 
     # ---------------------------------------------------------------- views
 
-    def _fold(self, entry_id: str, as_of: str | None) -> dict[str, Any] | None:
+    def _fold(self, entry_id: str, cutoff: datetime | None) -> dict[str, Any] | None:
         if entry_id not in self.entries:
             return None
         folded: dict[str, Any] | None = None
@@ -235,8 +236,10 @@ class CatalogHistoryStore:
         for event in self.events:
             if event["entry_id"] != entry_id:
                 continue
-            if as_of is not None and event["at"] > as_of:
-                continue
+            if cutoff is not None:
+                event_at = _parse_at(event["at"])
+                if event_at is None or event_at > cutoff:
+                    continue
             if event["type"] == "ingest":
                 # Fold from the ingest snapshot, never from live state.
                 folded = dict(event["data"]["record"])
@@ -261,6 +264,8 @@ class CatalogHistoryStore:
             elif event_type == "dedup_rollback":
                 folded["merged_into"] = None
             applied.append(dict(event))
+        if folded is None:
+            return None
         return {"folded": folded, "applied_events": applied}
 
     def current_view(self, operation: dict[str, Any]) -> dict[str, Any]:
@@ -280,10 +285,10 @@ class CatalogHistoryStore:
     def historical_view(self, operation: dict[str, Any]) -> dict[str, Any]:
         entry_id = str(operation.get("entry_id") or "")
         as_of = operation.get("as_of")
-        as_of = _checked_at(operation.get("as_of"))
-        if as_of is None:
+        cutoff = _parse_at(as_of)
+        if cutoff is None:
             return {"disposition": "refused", "reason": "invalid_shape"}
-        folded = self._fold(entry_id, as_of)
+        folded = self._fold(entry_id, cutoff)
         if folded is None:
             return {"disposition": "refused", "reason": "unknown_entry"}
         return {
