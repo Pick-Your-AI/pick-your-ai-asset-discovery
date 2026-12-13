@@ -34,7 +34,7 @@
     "project/platform-matrix.yaml": "sha256:d5e86199e2d2234652c7e535f062c565ee944ead73a9c2b45bfb4e5e4061e4f8"
   },
   "artifact_hashes": {
-    "docs/release/roadmap.md": "sha256:d8c70308c55ba5a6cb2cc844e7fc47a381f36896288b05e2c3251ad933e5f710",
+    "docs/release/roadmap.md": "sha256:52f33d7ec509868173b882f9dd7531faf34c8fdae7d3749b6c0f6ce72cca8c78",
     "tests/contracts/e20_wp19_and_verify_roadmap_dependency_map_and_review_cad.py": "sha256:83ee3692b7d166e03f1b2dcd87fd0db2901311c40008bdbc4d99a0b28a053d86",
     "synthetic_roadmap_bundle_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
     "synthetic_roadmap_bundle_note": "synthetic placeholder digest for offline roadmap evidence bundle; never grants operational approval"
