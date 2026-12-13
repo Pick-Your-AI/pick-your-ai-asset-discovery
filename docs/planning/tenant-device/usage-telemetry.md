@@ -45,9 +45,11 @@ Events are kept for `retention_days` (default 30); expired events are refused at
 
 ## 5. Verification
 
-```text
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=packages pytest -p no:cacheprovider -q schemas/user-data/usage-telemetry/
-PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/validation/validate_artifacts.py
-git diff --check main...HEAD
-python3 /tmp/uad-preflight-audit.py <worktree> main
+From the repository root, run the synthetic contract tests and artifact validator.
+
+```sh
+PYTHONPATH=packages python3 -B -m pytest -p no:cacheprovider -q schemas/user-data/usage-telemetry/
+python3 -B scripts/validation/validate_artifacts.py
 ```
+
+When reviewing a patch, also run `git diff --check main...HEAD`.

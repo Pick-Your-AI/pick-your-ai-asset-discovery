@@ -125,9 +125,11 @@ Temporal validity is half-open: `effective_at <= at < withdrawn_at` and `at < ex
 
 ## 9. Verification
 
-```text
-pytest -q                          # 11 passed (fixture cases + unit checks)
+From the repository root, run the synthetic contract tests and artifact validator.
+
+```sh
+PYTHONPATH=packages python3 -B -m pytest -p no:cacheprovider -q services/api/user-data/consent-management/
 python3 -B scripts/validation/validate_artifacts.py
-git diff --check main...HEAD
-python3 /tmp/uad-preflight-audit.py <worktree> main
 ```
+
+When reviewing a patch, also run `git diff --check main...HEAD`.
