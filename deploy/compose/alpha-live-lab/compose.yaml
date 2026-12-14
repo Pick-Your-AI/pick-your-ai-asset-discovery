@@ -121,6 +121,7 @@ services:
       UAD_ALPHA_LIVE_LAB: "1"
       UAD_OPERATIONAL_APPROVAL_GRANTED: "false"
       UAD_BOOTSTRAP_SYNTHETIC: "1"
+      UAD_HISTORY_PARTITION_ROLLOVER: "1"
       UAD_PG_DSN: postgresql://postgres:uad-dev-throwaway@postgres:5432/uad_alpha_lab
     command:
       - python3
