@@ -60,9 +60,10 @@ MAX_RECORDS = 500             # provisional, not measured
 REQUIRED_SCOPE = "ingest:write"
 OBSERVATION_ID_NAMESPACE = uuid.UUID("0b5e7c2a-8d1f-4e63-9a47-e12020000854")
 BATCH_KEYS = {"batch_version", "batch_id", "observations"}
-# The user_data store refuses ingested_at outside [2020-01-01, now() + 5 minutes]
-# (trigger uad_inv_check_ingested_at, migration 0012). A record outside these
-# bounds is rejected here, so it cannot fail the whole batch transaction.
+# The user_data store refuses ingested_at outside [2020-01-01, db_now() + 5 minutes]
+# (trigger uad_inv_check_ingested_at, migration 0012). Step 7 rejects records outside
+# [2020-01-01, endpoint_now + 5 minutes] per record; ordinary API-vs-DB clock skew
+# means a record near the upper bound can still hit the DB trigger in step 8.
 INGESTED_AT_EARLIEST = datetime.fromisoformat("2020-01-01T00:00:00+00:00")
 INGESTED_AT_MAX_AHEAD = timedelta(minutes=5)
 
