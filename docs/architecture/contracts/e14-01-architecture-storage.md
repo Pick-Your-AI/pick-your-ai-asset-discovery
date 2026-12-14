@@ -51,7 +51,7 @@ All roles are `NOLOGIN` groups. Services log in as their own login roles, which 
 | `uad_migrator` | **migration owner**: owns the three schemas and every object in them, and runs all DDL; `BYPASSRLS` so that backfills see all tenants; the only role with `BYPASSRLS` |
 | `uad_ingest_writer` | **ingest**: inserts devices, raw envelopes and observations for the session tenant; cannot read them back; no catalog access |
 | `uad_tenant_reader` | **tenant access**: reads devices and observations of the session tenant and both catalogs; no raw envelopes |
-| `uad_raw_envelope_reader` | **raw observation isolation**: the only runtime role that can read `user_data.raw_envelopes`; still tenant-scoped by RLS |
+| `uad_raw_envelope_reader` | **raw observation isolation**: the only runtime role that can read `user_data.raw_envelopes`; still tenant-scoped by RLS, and it may only read `user_data.tenant_members` / `user_data.device_associations` to resolve the exporting subject's devices (no association, no export) |
 | `uad_hw_catalog_writer` | **catalog writer**: hardware products only |
 | `uad_sw_catalog_writer` | **catalog writer**: software releases only |
 | `uad_catalog_reader` | reads both catalogs; no `user_data` |
