@@ -205,3 +205,101 @@ def test_membership_lookup_returns_the_principals_tenant() -> None:
         expires_at=NOW + timedelta(minutes=55),
     )
     assert engine.derive_role(principal).value == "member"
+
+
+def test_policy_engine_evaluates_membership_freshness_at_current_clock() -> None:
+    import pytest
+    from services.api.auth.policy.policy_models import PolicyDenied
+
+    clock_now = [NOW]
+    repo = _TenantRepo(
+        [
+            _member_row(
+                DEFAULT_TENANT_B,
+                effective_from=NOW + timedelta(hours=1),
+                effective_to=NOW + timedelta(hours=2),
+            )
+        ]
+    )
+    store = PgMembershipStore(repo, subject_uuid_map={})
+    engine = AuthorizationPolicyEngine(
+        object_store=StubObjectStore(),
+        membership_store=store,
+        enrollment_store=PgEnrollmentStore(_JoinTx([]), tenant_ids=(DEFAULT_TENANT_A,), static_enrollments={}),
+        clock=lambda: clock_now[0],
+    )
+    principal = InteractiveUserPrincipal(
+        principal_id=MEMBER,
+        subject_id=MEMBER,
+        tenant_id=DEFAULT_TENANT_B,
+        session_id="sess-1",
+        auth_method="oidc",
+        scopes=frozenset({"devices:read"}),
+        issuer="https://issuer.invalid",
+        audience="uad-api",
+        issued_at=NOW - timedelta(minutes=5),
+        expires_at=NOW + timedelta(hours=5),
+    )
+
+    with pytest.raises(PolicyDenied) as exc_info:
+        engine.derive_role(principal)
+    assert exc_info.value.audit_reason == "stale_membership"
+
+    clock_now[0] = NOW + timedelta(minutes=90)
+    assert engine.derive_role(principal).value == "member"
+
+    clock_now[0] = NOW + timedelta(hours=2, seconds=1)
+    with pytest.raises(PolicyDenied) as exc_info:
+        engine.derive_role(principal)
+    assert exc_info.value.audit_reason == "stale_membership"
+
+
+def test_pg_backend_build_api_app_uses_live_clock_for_membership_transitions() -> None:
+    import pytest
+    from services.api.auth.policy.policy_models import PolicyDenied
+    from services.runtime import pg_backend
+
+    clock_now = [NOW]
+
+    class _FakeRepo(_TenantRepo):
+        pass
+
+    backend = object.__new__(pg_backend.PgBackedRuntimeBackend)
+    backend.clock = lambda: clock_now[0]
+    backend.membership_store = PgMembershipStore(
+        _FakeRepo(
+            [
+                _member_row(
+                    DEFAULT_TENANT_B,
+                    effective_from=NOW + timedelta(minutes=30),
+                    effective_to=NOW + timedelta(minutes=90),
+                )
+            ]
+        ),
+        subject_uuid_map={},
+    )
+    backend.enrollment_store = PgEnrollmentStore(
+        _JoinTx([]), tenant_ids=(DEFAULT_TENANT_A,), static_enrollments={}
+    )
+    engine = backend.build_policy_engine()
+    principal = InteractiveUserPrincipal(
+        principal_id=MEMBER,
+        subject_id=MEMBER,
+        tenant_id=DEFAULT_TENANT_B,
+        session_id="sess-1",
+        auth_method="oidc",
+        scopes=frozenset({"devices:read"}),
+        issuer="https://issuer.invalid",
+        audience="uad-api",
+        issued_at=NOW - timedelta(minutes=5),
+        expires_at=NOW + timedelta(hours=5),
+    )
+    with pytest.raises(PolicyDenied) as exc_info:
+        engine.derive_role(principal)
+    assert exc_info.value.audit_reason == "stale_membership"
+    clock_now[0] = NOW + timedelta(minutes=60)
+    assert engine.derive_role(principal).value == "member"
+    clock_now[0] = NOW + timedelta(minutes=91)
+    with pytest.raises(PolicyDenied) as exc_info:
+        engine.derive_role(principal)
+    assert exc_info.value.audit_reason == "stale_membership"

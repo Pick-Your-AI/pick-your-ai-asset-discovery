@@ -862,12 +862,18 @@ class PgBackedRuntimeBackend:
         except Exception:
             return False
 
-    def build_policy_engine(self, *, now: datetime | None = None) -> AuthorizationPolicyEngine:
+    def build_policy_engine(
+        self,
+        *,
+        now: datetime | None = None,
+        clock: Callable[[], datetime] | None = None,
+    ) -> AuthorizationPolicyEngine:
         return AuthorizationPolicyEngine(
             object_store=StubObjectStore(),
             membership_store=self.membership_store,
             enrollment_store=self.enrollment_store,
-            now=now or self.clock(),
+            now=now,
+            clock=clock or (None if now is not None else self.clock),
         )
 
     def build_observations_endpoint(
@@ -894,7 +900,7 @@ class PgBackedRuntimeBackend:
         eff_clock = clock or self.clock
         return ApiRuntimeApp(
             verifier=verifier,
-            policy_engine=self.build_policy_engine(now=eff_clock()),
+            policy_engine=self.build_policy_engine(clock=eff_clock),
             budget_limiter=budget_limiter or BudgetLimiter(),
             tenant_backend=self,
             hardware_catalog_store=self.hardware_catalog_store,
