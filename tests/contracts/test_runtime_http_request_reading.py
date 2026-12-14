@@ -178,20 +178,71 @@ def test_observation_batch_too_deep_for_the_parser_answers_400(runtime) -> None:
     assert res.json()["code"] == "UAD_REQ_INVALID_FORMAT"
 
 
+def test_whitespace_padded_content_length_is_accepted_consistently(runtime) -> None:
+    import email.message
+    import io
+
+    app = _fresh_app(runtime)
+    sink = http_server.InMemoryObservationSink()
+    app.observations_endpoint.sink = sink
+    obs = _observation()
+    payload = json.dumps(
+        {"batch_version": "1.0.0", "batch_id": str(uuid.uuid4()), "observations": [obs]}
+    ).encode("utf-8")
+
+    # Exercise ApiHttpHandler._handle end-to-end without requiring a live socket.
+    handler = ApiHttpHandler.__new__(ApiHttpHandler)
+    handler.app = app
+    handler.path = obs_http.ROUTE
+    headers = email.message.Message()
+    headers["Host"] = "x"
+    headers["X-Request-Id"] = REQ_ID
+    headers["Authorization"] = f"Bearer {runtime['collector']}"
+    headers["Content-Type"] = "application/json"
+    headers["Content-Length"] = f" {len(payload)} "
+    handler.headers = headers
+    handler.rfile = io.BytesIO(payload)
+    handler.wfile = io.BytesIO()
+    sent_status: list[int] = []
+    handler.send_response = lambda code, *_args: sent_status.append(code)  # type: ignore[method-assign]
+    handler.send_header = lambda *_args: None  # type: ignore[method-assign]
+    handler.end_headers = lambda: None  # type: ignore[method-assign]
+    handler._handle("POST")
+    assert sent_status == [202]
+    assert json.loads(handler.wfile.getvalue())["receipt"]["counts"] == {
+        "accepted": 1, "conflict": 0, "duplicate": 0, "rejected": 0
+    }
+
+    ep_res = app.observations_endpoint.handle(
+        "POST",
+        {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {runtime['collector']}",
+            "Content-Length": f" {len(payload)} ",
+        },
+        payload,
+    )
+    assert ep_res.status == 202
+
+
 @pytest.mark.parametrize("depth", [DEPTH_BOUND, 2_000])
 def test_deep_raw_value_is_rejected_per_record(runtime, depth: int) -> None:
     app = _fresh_app(runtime)
     sink = http_server.InMemoryObservationSink()
     app.observations_endpoint.sink = sink
     good = _observation()
+    deep_obs = _observation(raw_value="__DEEP__")
     text = json.dumps({"batch_version": "1.0.0", "batch_id": str(uuid.uuid4()),
-                       "observations": [good, _observation(raw_value="__DEEP__")]})
+                       "observations": [good, deep_obs]})
     body = text.replace('"__DEEP__"', _nested(depth)).encode()
     res = app.dispatch("POST", obs_http.ROUTE, headers=_headers(runtime["collector"]), body=body)
     assert res.status == 202, res.body
     doc = res.json()
     assert doc["receipt"]["counts"] == {"accepted": 1, "conflict": 0, "duplicate": 0, "rejected": 1}
+    assert doc["records"][0]["status"] == "accepted"
+    assert doc["records"][0]["collector_observation_id"] == good["observation_id"]
     assert doc["records"][1]["status"] == "rejected"
+    assert doc["records"][1]["collector_observation_id"] == deep_obs["observation_id"]
     assert doc["records"][1]["errors"] == ["nesting_too_deep"]
     assert sink.count() == 1
 

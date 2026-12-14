@@ -171,8 +171,13 @@ class ObservationsEndpoint:
 
         # 3. byte bound before parsing
         declared = headers.get("content-length")
-        if declared is not None and (not declared.isdigit() or int(declared) > self.max_batch_bytes):
-            return _error(413, "batch_too_large", f"limit is {self.max_batch_bytes} bytes")
+        if declared is not None:
+            normalized_length = declared.strip()
+            if (
+                not (normalized_length.isascii() and normalized_length.isdigit())
+                or int(normalized_length) > self.max_batch_bytes
+            ):
+                return _error(413, "batch_too_large", f"limit is {self.max_batch_bytes} bytes")
         if len(body) > self.max_batch_bytes:
             return _error(413, "batch_too_large", f"limit is {self.max_batch_bytes} bytes")
 
@@ -213,7 +218,14 @@ class ObservationsEndpoint:
                 statuses[index] = self._status(index, "rejected", None, None, ["malformed_envelope"])
                 continue
             if exceeds_json_depth(record):
-                statuses[index] = self._status(index, "rejected", None, None, ["nesting_too_deep"])
+                obs_id = record.get("observation_id")
+                statuses[index] = self._status(
+                    index,
+                    "rejected",
+                    None,
+                    obs_id if isinstance(obs_id, str) else None,
+                    ["nesting_too_deep"],
+                )
                 continue
             errors = envelope_v2.validate(record)
             found = CONTROL_KEYS.intersection(_keys_at_any_depth([record.get("raw_value"),
