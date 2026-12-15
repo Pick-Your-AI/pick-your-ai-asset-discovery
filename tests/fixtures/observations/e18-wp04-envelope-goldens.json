@@ -24,7 +24,7 @@
       "sha256": "8b04ad094a892d01f2e89ac65454a7a04bf1251d5531105ac61a499102544a1c"
     },
     "services/ingest/http/observations/observations_endpoint.py": {
-      "sha256": "be0b13c165b3bb5bc1892c9ec6b6c3f9382482cb535145dd4ae21d4ddb3ca748"
+      "sha256": "4c6907f20481492526c52cf595e4cec4e651ce0e15c4eea9375b829c1bb9e4cc"
     },
     "services/ingest/normalize/canonical/canonical_normalizer.py": {
       "sha256": "3e8139c5f9e2fe6c3fb9f1e8fb88cb8eec955db2f3c242f60dad4648c8660b1a"

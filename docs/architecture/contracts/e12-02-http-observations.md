@@ -40,7 +40,7 @@ The batch and record limits are provisional, not measured. The WSGI adapter read
 | 4 | batch is JSON with exactly the three keys, a UUID `batch_id`, a supported `batch_version` | 400 `malformed_batch`, `unsupported_batch_version` | none |
 | 5 | record count bound | 413, 400 | none |
 | 6 | every record's `tenant_id` and `device_id` equal the principal's | 403 `mixed_tenant`, `device_mismatch`: **the whole batch** | none |
-| 7 | each record: #251 validate, plus no #856 control keys at any depth of `raw_value` or `normalized_value`, plus collector-supplied `ingested_at` inside `[2020-01-01, endpoint_now + 5 minutes]` checked against the endpoint's clock (mirroring migration 0012 trigger `uad_inv_check_ingested_at`, which checks `[2020-01-01, db_now() + 5 minutes]`) | that record is `rejected` with its error codes (`ingested_at_out_of_bounds` for the time bound) | none |
+| 7 | each record: #251 `validate`, plus no #856 control keys at any depth of `raw_value` or `normalized_value`, plus no value that PostgreSQL text or jsonb cannot store (`\u0000`, a lone surrogate, `NaN`, `Infinity`), plus collector-supplied `ingested_at` inside `[2020-01-01, endpoint_now + 5 minutes]` checked against the endpoint's clock (mirroring migration 0012 trigger `uad_inv_check_ingested_at`, which checks `[2020-01-01, db_now() + 5 minutes]`) | that record is `rejected` with its error codes (`unstorable_value` or `ingested_at_out_of_bounds` for the store-bound rules) | none |
 | 8 | accepted records written in **one transaction** | the request fails; nothing is kept, and no receipt is returned | all accepted records, or none |
 
 Steps 1 to 6 refuse the whole batch before any durable side effect. A receipt is returned only after step 8 commits.

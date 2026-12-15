@@ -9,6 +9,7 @@ renders as a non-leaking E13-01 problem document.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Mapping
 
@@ -68,11 +69,21 @@ class AuthorizationPolicyEngine:
         membership_store: MembershipStore,
         enrollment_store: EnrollmentStore,
         now: datetime | None = None,
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
         self.object_store = object_store
         self.membership_store = membership_store
         self.enrollment_store = enrollment_store
-        self._now = ensure_utc(now or datetime.now(timezone.utc))
+        self._fixed_now = ensure_utc(now) if now is not None else None
+        self._clock = clock
+        self._now = self._current_now()
+
+    def _current_now(self) -> datetime:
+        if self._clock is not None:
+            return ensure_utc(self._clock())
+        if self._fixed_now is not None:
+            return self._fixed_now
+        return ensure_utc(datetime.now(timezone.utc))
 
     # ------------------------------------------------------------ roles
 
@@ -85,12 +96,13 @@ class AuthorizationPolicyEngine:
         derived (stale membership fails closed).
         """
         CollectorServicePrincipal, _ = _identity_principals()
+        now = self._current_now()
 
         if isinstance(principal, CollectorServicePrincipal):
             enrollment = self._enrollment_for(principal)
             if enrollment is None:
                 raise PolicyDenied("UAD_AUTH_FORBIDDEN", "enrollment_not_found")
-            if not enrollment.is_active_at(self._now):
+            if not enrollment.is_active_at(now):
                 raise PolicyDenied("UAD_AUTH_FORBIDDEN", "enrollment_stale")
             if (
                 enrollment.tenant_id != principal.tenant_id
@@ -102,7 +114,7 @@ class AuthorizationPolicyEngine:
         membership = self._membership_for(principal)
         if membership is None:
             raise PolicyDenied("UAD_AUTH_FORBIDDEN", "membership_not_found")
-        if not membership.is_active_at(self._now):
+        if not membership.is_active_at(now):
             raise PolicyDenied("UAD_AUTH_FORBIDDEN", "stale_membership")
         if membership.tenant_id != principal.tenant_id:
             raise PolicyDenied("UAD_AUTH_FORBIDDEN", "membership_tenant_mismatch")
@@ -112,7 +124,9 @@ class AuthorizationPolicyEngine:
 
     def _membership_for(self, principal: "ApiPrincipal"):
         try:
-            return self.membership_store.lookup(principal.subject_id)  # type: ignore[attr-defined]
+            return self.membership_store.lookup(  # type: ignore[attr-defined]
+                principal.subject_id, tenant_id=principal.tenant_id
+            )
         except Exception as exc:  # fail closed on any store failure
             raise PolicyDenied("UAD_DEPENDENCY_UNAVAILABLE", "membership_lookup_failed") from exc
 
