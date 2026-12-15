@@ -1554,6 +1554,13 @@ def _main_cli(argv: list[str] | None = None) -> int:
         p = sub.add_parser(cmd_name)
         p.add_argument("--host", default="127.0.0.1")
         p.add_argument("--port", type=int, default=8080)
+        if cmd_name == "serve-dashboard":
+            p.add_argument(
+                "--auto-provision-session",
+                action="store_true",
+                default=False,
+                help="Allow unauthenticated visitors to receive an auto-provisioned session (local lab only).",
+            )
     emu = sub.add_parser("serve-emulators")
     emu.add_argument("--boinc-port", type=int, default=31416)
     emu.add_argument("--fah-port", type=int, default=7396)
@@ -1592,7 +1599,11 @@ def _main_cli(argv: list[str] | None = None) -> int:
     if args.command == "serve-dashboard":
         from apps.dashboard_bff.server import DashboardBffApp, serve_bff
 
-        serve_bff(DashboardBffApp(), host=args.host, port=args.port).serve_forever()
+        serve_bff(
+            DashboardBffApp(auto_provision_session=args.auto_provision_session),
+            host=args.host,
+            port=args.port,
+        ).serve_forever()
         return 0
     if args.command in {"serve-ingest", "serve-api", "serve-obs-guard"}:
         _serve_health_endpoint(args.host, args.port, args.command)
