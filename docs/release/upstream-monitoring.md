@@ -9,10 +9,22 @@
 - **Receipt fixture:** [tests/fixtures/release/e20-wp15/receipt.json](../../tests/fixtures/release/e20-wp15/receipt.json)
 - **Evaluator & contract tests:** [tests/contracts/e20_wp15_and_verify_upstream_change_triage_ledger.py](../../tests/contracts/e20_wp15_and_verify_upstream_change_triage_ledger.py) · [tests/contracts/test_e20_wp15_and_verify_upstream_change_triage_ledger.py](../../tests/contracts/test_e20_wp15_and_verify_upstream_change_triage_ledger.py)
 - **ST01 contract tests (`#1523`):** [tests/contracts/test_e20_wp15_st01_upstream_change_triage_ledger.py](../../tests/contracts/test_e20_wp15_st01_upstream_change_triage_ledger.py)
+- **ST02 contract tests (`#1524`):** [tests/contracts/test_e20_wp15_st02_execute_upstream_dependency_moni.py](../../tests/contracts/test_e20_wp15_st02_execute_upstream_dependency_moni.py)
 
 > [!IMPORTANT]
 > This runbook and `tests/fixtures/release/e20-wp15/receipt.json` use **disposable synthetic evidence only**.
 > Tracking upstream versions, advisories, licenses, and release-note decisions **never enables automatic promotion** (`automatic_promotion_allowed: false`) and **never grants operational approval** (`operational_approval_granted: false`, `implicit_approval_allowed: false`, `passive_discovery_only: true`, `compute_opt_in_required: true`).
+
+## Offline Synthetic Verification
+
+With Python 3.12+ and pytest already available, run from the repository root. The tests use local fixtures, and the receipt remains synthetic.
+
+```sh
+PYTHONPATH=packages python3 -B -m pytest -p no:cacheprovider -q \
+  tests/contracts/test_e20_wp15_and_verify_upstream_change_triage_ledger.py \
+  tests/contracts/test_e20_wp15_st01_upstream_change_triage_ledger.py \
+  tests/contracts/test_e20_wp15_st02_execute_upstream_dependency_moni.py
+```
 
 ## 1. Evidence Format & Disposition States
 
