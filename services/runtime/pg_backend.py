@@ -1683,7 +1683,13 @@ def _serve_worker_cli() -> int:
     return 0
 
 
-def _serve_dashboard_cli(host: str, port: int) -> int:
+def _serve_dashboard_cli(
+    host: str,
+    port: int,
+    *,
+    auto_provision_session: bool = False,
+    cookie_secure: bool = True,
+) -> int:
     from apps.dashboard_bff.server import DashboardBffApp, serve_bff  # noqa: PLC0415
 
     api_url = os.environ.get("UAD_API_URL", "http://api:8080").rstrip("/")
@@ -1699,7 +1705,8 @@ def _serve_dashboard_cli(host: str, port: int) -> int:
     app = DashboardBffApp(
         default_tenant_id=DEFAULT_TENANT_A,
         authorized_tenants={DEFAULT_TENANT_A},
-        auto_provision_session=True,
+        auto_provision_session=auto_provision_session,
+        cookie_secure=cookie_secure,
         hardware_catalog_store=ApiHttpHardwareCatalogStore(api_url, oidc_url),  # type: ignore[arg-type]
         software_catalog_store=ApiHttpSoftwareCatalogStore(api_url, oidc_url),  # type: ignore[arg-type]
         readiness_check=_check_api_ready,
@@ -1946,11 +1953,26 @@ def _main_cli(argv: list[str] | None = None) -> int:
     }
     for cmd_name, default_port in default_ports.items():
         p = sub.add_parser(cmd_name)
-        p.add_argument("--host", default=os.environ.get("UAD_HOST", "0.0.0.0"))
+        p.add_argument("--host", default=os.environ.get("UAD_HOST", "127.0.0.1"))
         p.add_argument("--port", type=int, default=default_port)
+        if cmd_name == "serve-dashboard":
+            p.add_argument(
+                "--auto-provision-session",
+                action="store_true",
+                default=os.environ.get("UAD_DASHBOARD_AUTO_PROVISION_SESSION", "").lower()
+                in {"1", "true", "yes"},
+                help="Allow unauthenticated visitors to receive an auto-provisioned session (local lab only).",
+            )
+            p.add_argument(
+                "--allow-insecure-http-cookie",
+                action="store_true",
+                default=os.environ.get("UAD_DASHBOARD_ALLOW_INSECURE_COOKIE", "").lower()
+                in {"1", "true", "yes"},
+                help="Omit the Secure cookie attribute for loopback HTTP local lab only.",
+            )
 
     emu = sub.add_parser("serve-emulators")
-    emu.add_argument("--host", default=os.environ.get("UAD_EMULATOR_HOST", "0.0.0.0"))
+    emu.add_argument("--host", default=os.environ.get("UAD_EMULATOR_HOST", "127.0.0.1"))
     emu.add_argument(
         "--boinc-port", type=int, default=int(os.environ.get("UAD_EMULATOR_BOINC_PORT", "31416"))
     )
@@ -1976,7 +1998,12 @@ def _main_cli(argv: list[str] | None = None) -> int:
     if args.command == "roll-history-partitions":
         return _roll_history_partitions_cli()
     if args.command == "serve-dashboard":
-        return _serve_dashboard_cli(args.host, args.port)
+        return _serve_dashboard_cli(
+            args.host,
+            args.port,
+            auto_provision_session=args.auto_provision_session,
+            cookie_secure=not args.allow_insecure_http_cookie,
+        )
     if args.command == "serve-emulators":
         return _serve_emulators_cli(args.host, args.boinc_port, args.fah_port, args.fleet_port)
     if args.command == "run-collector-agent":

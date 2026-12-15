@@ -893,6 +893,7 @@ def test_dashboard_bff_ssr_landmarks_a11y_badges_and_static_assets() -> None:
         default_tenant_id=TENANT_A,
         authorized_tenants={TENANT_A, TENANT_B},
         tenant_labels={TENANT_A: "Alpha Lab", TENANT_B: "Beta Lab"},
+        auto_provision_session=True,
         clock=lambda: NOW,
     )
 
@@ -964,6 +965,7 @@ def test_dashboard_bff_ssr_landmarks_a11y_badges_and_static_assets() -> None:
             assert f"{SESSION_COOKIE_NAME}=" in set_cookie
             assert "HttpOnly" in set_cookie
             assert "SameSite=Strict" in set_cookie
+            assert "Secure" in set_cookie
             cookie_pair = set_cookie.split(";", 1)[0]
 
         html = resp.text()
@@ -1042,6 +1044,7 @@ def test_dashboard_bff_tenant_swap_cookie_and_url_isolation() -> None:
     assert swap_ok.json()["active_tenant_label"] == "Beta Lab"
     assert "HttpOnly" in swap_ok.headers["Set-Cookie"]
     assert "SameSite=Strict" in swap_ok.headers["Set-Cookie"]
+    assert "Secure" in swap_ok.headers["Set-Cookie"]
     assert sess.shell_session.tenant_id == TENANT_B
     assert sess.shell_session.private_cache_tenants == ()
 
