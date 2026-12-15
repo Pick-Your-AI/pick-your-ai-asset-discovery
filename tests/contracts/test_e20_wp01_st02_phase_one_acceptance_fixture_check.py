@@ -20,6 +20,7 @@ and the upstream E06 acceptance replay without mutating any pinned files:
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 import copy
 from datetime import datetime, timezone
 import hashlib
@@ -136,6 +137,7 @@ def _parse_runbook_matrix_rows(doc: str) -> dict[str, dict[str, str]]:
             m.group(6),
             m.group(7),
         )
+        assert case_id not in rows, f"duplicate runbook acceptance matrix case ID {case_id}"
         rows[case_id] = {
             "adapter": adapter,
             "client_state": client_state,
@@ -161,6 +163,7 @@ def _parse_runbook_non_covered_rows(doc: str) -> dict[str, dict[str, str]]:
             m.group(3),
             m.group(4),
         )
+        assert case_id not in rows, f"duplicate runbook non-covered case ID {case_id}"
         rows[case_id] = {
             "disposition": disposition,
             "owner": owner,
@@ -649,6 +652,24 @@ def test_conflating_unknown_and_unsupported_blocks_receipt() -> None:
 
 
 # --- 5. Independent receipt vs runbook parity -------------------------------
+
+
+@pytest.mark.parametrize(
+    ("parse_rows", "receipt_key"),
+    [
+        pytest.param(_parse_runbook_matrix_rows, "checks", id="acceptance-matrix"),
+        pytest.param(_parse_runbook_non_covered_rows, "non_covered_cases", id="non-covered-cases"),
+    ],
+)
+def test_runbook_rejects_duplicate_case_ids(
+    parse_rows: Callable[[str], dict[str, dict[str, str]]], receipt_key: str
+) -> None:
+    check = RECEIPT[receipt_key][0]
+    case_id = check["case_id"]
+    row = next(line for line in RUNBOOK_TEXT.splitlines() if line.startswith(f"| `{case_id}` |"))
+    stale_row = row.replace(f"`{check['owner']}`", "`SYNTHETIC_STALE_OWNER`")
+    with pytest.raises(AssertionError, match=f"duplicate .*{case_id}"):
+        parse_rows(f"{stale_row}\n{row}")
 
 
 def test_runbook_and_receipt_have_exact_one_to_one_parity() -> None:
