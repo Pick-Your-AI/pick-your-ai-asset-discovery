@@ -21,7 +21,7 @@
     },
     {
       "path": "tests/fixtures/docs/e19-wp13-t01/contribution-workflow.json",
-      "sha256": "sha256:023f5c0ce56a09b6fd8a4bf44c450505db88bec80d7fcf8a9729f4be1474168a"
+      "sha256": "sha256:01d0cc330adee933e658f5f999169b92132a539838d75889f9f276205646ba49"
     },
     {
       "path": "tests/contracts/e19_wp13_write_fixture_first_contribution.py",
