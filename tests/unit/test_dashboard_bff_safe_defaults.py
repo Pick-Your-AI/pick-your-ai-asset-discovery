@@ -91,26 +91,44 @@ def test_dashboard_bff_cookie_includes_secure_by_default_and_honors_override() -
 def test_pg_backend_cli_defaults_to_loopback_and_disables_auto_provision(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for var in ("UAD_HOST", "UAD_EMULATOR_HOST", "UAD_PORT", "UAD_DASHBOARD_AUTO_PROVISION_SESSION"):
+    for var in (
+        "UAD_HOST",
+        "UAD_EMULATOR_HOST",
+        "UAD_PORT",
+        "UAD_DASHBOARD_AUTO_PROVISION_SESSION",
+        "UAD_DASHBOARD_ALLOW_INSECURE_COOKIE",
+    ):
         monkeypatch.delenv(var, raising=False)
 
-    dash_calls: list[tuple[str, int, bool]] = []
+    dash_calls: list[tuple[str, int, bool, bool]] = []
     monkeypatch.setattr(
         pg_backend,
         "_serve_dashboard_cli",
-        lambda host, port, *, auto_provision_session=False: (
-            dash_calls.append((host, port, auto_provision_session)) or 0
+        lambda host, port, *, auto_provision_session=False, cookie_secure=True: (
+            dash_calls.append((host, port, auto_provision_session, cookie_secure)) or 0
         ),
     )
 
     assert pg_backend._main_cli(["serve-dashboard"]) == 0
-    assert pg_backend._main_cli(["serve-dashboard", "--host", "0.0.0.0", "--auto-provision-session"]) == 0
+    assert (
+        pg_backend._main_cli(
+            [
+                "serve-dashboard",
+                "--host",
+                "0.0.0.0",
+                "--auto-provision-session",
+                "--allow-insecure-http-cookie",
+            ]
+        )
+        == 0
+    )
     monkeypatch.setenv("UAD_DASHBOARD_AUTO_PROVISION_SESSION", "true")
+    monkeypatch.setenv("UAD_DASHBOARD_ALLOW_INSECURE_COOKIE", "true")
     assert pg_backend._main_cli(["serve-dashboard"]) == 0
     assert dash_calls == [
-        ("127.0.0.1", 8081, False),
-        ("0.0.0.0", 8081, True),
-        ("127.0.0.1", 8081, True),
+        ("127.0.0.1", 8081, False, True),
+        ("0.0.0.0", 8081, True, False),
+        ("127.0.0.1", 8081, True, False),
     ]
 
     api_calls: list[tuple[str, int]] = []
@@ -160,8 +178,16 @@ def test_serve_dashboard_cli_wires_auto_provision_flag(
 
     monkeypatch.setattr(bff_mod, "serve_bff", _fake_serve)
     assert pg_backend._serve_dashboard_cli("127.0.0.1", 8081) == 0
-    assert pg_backend._serve_dashboard_cli("127.0.0.1", 8081, auto_provision_session=True) == 0
-    assert [app.auto_provision_session for app in seen_apps] == [False, True]
+    assert (
+        pg_backend._serve_dashboard_cli(
+            "127.0.0.1", 8081, auto_provision_session=True, cookie_secure=False
+        )
+        == 0
+    )
+    assert [(app.auto_provision_session, app.cookie_secure) for app in seen_apps] == [
+        (False, True),
+        (True, False),
+    ]
     assert seen_binds == [("127.0.0.1", 8081), ("127.0.0.1", 8081)]
 
 
@@ -170,22 +196,32 @@ def test_live_lab_cli_and_compose_dashboard_opt_in(
 ) -> None:
     import apps.dashboard_bff.server as bff_mod
 
-    seen: list[tuple[bool, str, int]] = []
+    monkeypatch.delenv("UAD_DASHBOARD_ALLOW_INSECURE_COOKIE", raising=False)
+    seen: list[tuple[bool, bool, str, int]] = []
 
     class _DummyServer:
         def serve_forever(self) -> None:
             return None
 
     def _fake_serve(app: DashboardBffApp, host: str = "127.0.0.1", port: int = 0) -> _DummyServer:
-        seen.append((app.auto_provision_session, host, port))
+        seen.append((app.auto_provision_session, app.cookie_secure, host, port))
         return _DummyServer()
 
     monkeypatch.setattr(bff_mod, "serve_bff", _fake_serve)
     assert live_lab._main_cli(["serve-dashboard"]) == 0
-    assert live_lab._main_cli(["serve-dashboard", "--auto-provision-session"]) == 0
-    assert seen == [(False, "127.0.0.1", 8080), (True, "127.0.0.1", 8080)]
+    assert (
+        live_lab._main_cli(
+            ["serve-dashboard", "--auto-provision-session", "--allow-insecure-http-cookie"]
+        )
+        == 0
+    )
+    assert seen == [
+        (False, True, "127.0.0.1", 8080),
+        (True, False, "127.0.0.1", 8080),
+    ]
 
     compose_text = (ROOT / "deploy" / "compose" / "alpha-live-lab" / "compose.yaml").read_text(
         encoding="utf-8"
     )
     assert "--auto-provision-session" in compose_text
+    assert "--allow-insecure-http-cookie" in compose_text

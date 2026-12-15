@@ -203,6 +203,8 @@ services:
       - --port
       - "8081"
       - --auto-provision-session
+      # Strictly for the loopback-published (127.0.0.1:18081) plain-HTTP local lab.
+      - --allow-insecure-http-cookie
     healthcheck:
       test: ["CMD", "python3", "-B", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/healthz', timeout=2); urllib.request.urlopen('http://127.0.0.1:8081/readyz', timeout=2)"]
       interval: 5s

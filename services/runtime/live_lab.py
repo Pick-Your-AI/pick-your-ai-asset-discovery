@@ -1561,6 +1561,13 @@ def _main_cli(argv: list[str] | None = None) -> int:
                 default=False,
                 help="Allow unauthenticated visitors to receive an auto-provisioned session (local lab only).",
             )
+            p.add_argument(
+                "--allow-insecure-http-cookie",
+                action="store_true",
+                default=os.environ.get("UAD_DASHBOARD_ALLOW_INSECURE_COOKIE", "").lower()
+                in {"1", "true", "yes"},
+                help="Omit the Secure cookie attribute for loopback HTTP local lab only.",
+            )
     emu = sub.add_parser("serve-emulators")
     emu.add_argument("--boinc-port", type=int, default=31416)
     emu.add_argument("--fah-port", type=int, default=7396)
@@ -1600,7 +1607,10 @@ def _main_cli(argv: list[str] | None = None) -> int:
         from apps.dashboard_bff.server import DashboardBffApp, serve_bff
 
         serve_bff(
-            DashboardBffApp(auto_provision_session=args.auto_provision_session),
+            DashboardBffApp(
+                auto_provision_session=args.auto_provision_session,
+                cookie_secure=not args.allow_insecure_http_cookie,
+            ),
             host=args.host,
             port=args.port,
         ).serve_forever()

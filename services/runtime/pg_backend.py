@@ -1617,7 +1617,11 @@ def _serve_worker_cli() -> int:
 
 
 def _serve_dashboard_cli(
-    host: str, port: int, *, auto_provision_session: bool = False
+    host: str,
+    port: int,
+    *,
+    auto_provision_session: bool = False,
+    cookie_secure: bool = True,
 ) -> int:
     from apps.dashboard_bff.server import DashboardBffApp, serve_bff  # noqa: PLC0415
 
@@ -1635,6 +1639,7 @@ def _serve_dashboard_cli(
         default_tenant_id=DEFAULT_TENANT_A,
         authorized_tenants={DEFAULT_TENANT_A},
         auto_provision_session=auto_provision_session,
+        cookie_secure=cookie_secure,
         hardware_catalog_store=ApiHttpHardwareCatalogStore(api_url, oidc_url),  # type: ignore[arg-type]
         software_catalog_store=ApiHttpSoftwareCatalogStore(api_url, oidc_url),  # type: ignore[arg-type]
         readiness_check=_check_api_ready,
@@ -1891,6 +1896,13 @@ def _main_cli(argv: list[str] | None = None) -> int:
                 in {"1", "true", "yes"},
                 help="Allow unauthenticated visitors to receive an auto-provisioned session (local lab only).",
             )
+            p.add_argument(
+                "--allow-insecure-http-cookie",
+                action="store_true",
+                default=os.environ.get("UAD_DASHBOARD_ALLOW_INSECURE_COOKIE", "").lower()
+                in {"1", "true", "yes"},
+                help="Omit the Secure cookie attribute for loopback HTTP local lab only.",
+            )
 
     emu = sub.add_parser("serve-emulators")
     emu.add_argument("--host", default=os.environ.get("UAD_EMULATOR_HOST", "127.0.0.1"))
@@ -1920,7 +1932,10 @@ def _main_cli(argv: list[str] | None = None) -> int:
         return _roll_history_partitions_cli()
     if args.command == "serve-dashboard":
         return _serve_dashboard_cli(
-            args.host, args.port, auto_provision_session=args.auto_provision_session
+            args.host,
+            args.port,
+            auto_provision_session=args.auto_provision_session,
+            cookie_secure=not args.allow_insecure_http_cookie,
         )
     if args.command == "serve-emulators":
         return _serve_emulators_cli(args.host, args.boinc_port, args.fah_port, args.fleet_port)
