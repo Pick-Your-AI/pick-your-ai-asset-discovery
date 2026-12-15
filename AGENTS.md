@@ -22,6 +22,10 @@ Prefer maintained adapters and documented dependencies. Audit licenses and trans
 ## Security
 Never commit credentials, personal inventory, telemetry, or real device records. Use sanitized fixtures. Apply least privilege and secure transport.
 
+## Decisions and escalation
+
+Ask in the issue or PR first. If a decision is stuck or nobody responds, follow the [escalation guide](https://github.com/Pick-Your-AI/.github/blob/main/docs/governance/ESCALATION.md) and this repository's entry, ID `1484294195`, in the [routing policy](https://github.com/Pick-Your-AI/.github/blob/main/governance/escalation-policy.json). The route is [Universal Asset Discovery](https://github.com/orgs/Pick-Your-AI/teams/universal-asset-discovery) → its GitHub team maintainers → [Lead Maintainers - Universal Asset Discovery](https://github.com/orgs/Pick-Your-AI/teams/lead-maintainers-universal-asset-discovery) → [Research](https://github.com/orgs/Pick-Your-AI/teams/research) and [Organization Maintainers](https://github.com/orgs/Pick-Your-AI/teams/organization-maintainers), then CompleteDotTech. Resolve current people with a fresh read, because team membership and access are not accepted ownership. Record any vacant stage and use its [approved interim fallback](https://github.com/Pick-Your-AI/.github/blob/main/docs/governance/DECISIONS.md#interim-fallbacks). To join a team, start in the Pick Your AI Discord: request the GitHub organization through the bot, then use the bot's team picker, where the team's leads and maintainers vote. Nobody is invited to a team directly.
+
 ## Brand and styling
 
 Pick Your AI's look is defined once, in the [brand kit](https://github.com/Pick-Your-AI/pick-your-ai-brand-kit). Follow it instead of inventing styles:

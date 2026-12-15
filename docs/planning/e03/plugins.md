@@ -88,10 +88,13 @@ Implemented in [`guard.py`](../../../packages/uad_runtime/guard.py):
 
 `validate_observation_output()` in [`output_validator.py`](../../../packages/uad_runtime/output_validator.py) enforces [`schemas/observations/v1.json`](../../../schemas/observations/v1.json): required UUIDs, timezone-aware ISO-8601 `observed_at` and `ingested_at`, `schema_version == "1.0.0"`, non-null `raw_value` provenance preservation, `match_confidence is None` whenever `catalog_id is None`, and strict `user_data` routing.
 
-Synthetic positive and negative cases are stored in [`tests/fixtures/planning/e03/plugins.json`](../../../tests/fixtures/planning/e03/plugins.json) and verified offline by [`packages/uad_runtime/tests/test_uad_runtime.py`](../../../packages/uad_runtime/tests/test_uad_runtime.py):
+From the repository root, use Python 3.12 or newer and pytest to run the [runtime tests](../../../packages/uad_runtime/tests/test_uad_runtime.py), [acceptance tests](../../../tests/contracts/test_e03_wp01_t02_plugins.py), and [failure and boundary tests](../../../tests/contracts/test_e03_wp01_t02_st01_verify_plugins_failure_boundary.py). Together they verify the contract and replay the cases in the [synthetic fixture](../../../tests/fixtures/planning/e03/plugins.json) offline.
 
 ```bash
-PYTHONPATH=packages PYTHONDONTWRITEBYTECODE=1 pytest -p no:cacheprovider -q packages/uad_runtime/tests/
+PYTHONPATH=packages PYTHONDONTWRITEBYTECODE=1 pytest -p no:cacheprovider -q \
+  packages/uad_runtime/tests/ \
+  tests/contracts/test_e03_wp01_t02_plugins.py \
+  tests/contracts/test_e03_wp01_t02_st01_verify_plugins_failure_boundary.py
 ```
 
 ## 6. Open M2 daemon language trigger (for ADR 0003)
