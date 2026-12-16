@@ -91,10 +91,21 @@ def test_raw_export_and_queue_relay_live_postgres_16() -> None:
     # Opaque IdP subjects, bound to member UUIDs exactly as the runtime does.
     subject_a = "synthetic-subject-alpha-01"
     subject_b = "synthetic-subject-beta-01"
+    subject_future_assoc = "synthetic-subject-future-assoc-01"
+    subject_future_member = "synthetic-subject-future-member-01"
     member_a = "11111111-1111-4111-8111-1111111111a1"
     member_b = "22222222-2222-4222-8222-2222222222b2"
     member_b_in_a = "22222222-2222-4222-8222-2222222222b3"
-    subject_member_map = {subject_a: member_a, subject_b: member_b}
+    member_future_assoc = "11111111-1111-4111-8111-1111111111c1"
+    device_future_assoc = "11111111-1111-4111-8111-1111111111c2"
+    member_future_member = "11111111-1111-4111-8111-1111111111d1"
+    device_future_member = "11111111-1111-4111-8111-1111111111d2"
+    subject_member_map = {
+        subject_a: member_a,
+        subject_b: member_b,
+        subject_future_assoc: member_future_assoc,
+        subject_future_member: member_future_member,
+    }
     req_id = "ffffffff-ffff-4fff-8fff-ffffffffffff"
 
     root_db.run(f"CREATE DATABASE {scratch_db};")
@@ -121,11 +132,15 @@ def test_raw_export_and_queue_relay_live_postgres_16() -> None:
             INSERT INTO user_data.devices (device_id, tenant_id) VALUES
                 ('{device_a}', '{tenant_a}'),
                 ('{device_b_in_a}', '{tenant_a}'),
-                ('{device_b}', '{tenant_b}');
+                ('{device_b}', '{tenant_b}'),
+                ('{device_future_assoc}', '{tenant_a}'),
+                ('{device_future_member}', '{tenant_a}');
             INSERT INTO user_data.tenant_members (tenant_id, member_id, role, effective_from) VALUES
                 ('{tenant_a}', '{member_a}', 'member', now() - interval '1 day'),
                 ('{tenant_a}', '{member_b}', 'member', now() - interval '1 day'),
-                ('{tenant_b}', '{member_b}', 'member', now() - interval '1 day');
+                ('{tenant_b}', '{member_b}', 'member', now() - interval '1 day'),
+                ('{tenant_a}', '{member_future_assoc}', 'member', now() - interval '1 day'),
+                ('{tenant_a}', '{member_future_member}', 'member', now() + interval '7 days');
             -- Subject A and subject B share tenant A; each owns one device, and
             -- subject B is also a shared user of device A (grants no raw rows).
             INSERT INTO user_data.device_associations (
@@ -134,7 +149,9 @@ def test_raw_export_and_queue_relay_live_postgres_16() -> None:
                 ('{tenant_a}', gen_random_uuid(), '{member_a}', '{device_a}', 'primary_user', now() - interval '1 day'),
                 ('{tenant_a}', gen_random_uuid(), '{member_b}', '{device_b_in_a}', 'primary_user', now() - interval '1 day'),
                 ('{tenant_a}', gen_random_uuid(), '{member_b}', '{device_a}', 'shared_user', now() - interval '1 day'),
-                ('{tenant_b}', gen_random_uuid(), '{member_b}', '{device_b}', 'primary_user', now() - interval '1 day');
+                ('{tenant_b}', gen_random_uuid(), '{member_b}', '{device_b}', 'primary_user', now() - interval '1 day'),
+                ('{tenant_a}', gen_random_uuid(), '{member_future_assoc}', '{device_future_assoc}', 'primary_user', now() + interval '7 days'),
+                ('{tenant_a}', gen_random_uuid(), '{member_future_member}', '{device_future_member}', 'primary_user', now() - interval '1 day');
             RESET ROLE;
             """,
             single_transaction=True,
@@ -380,6 +397,29 @@ def test_raw_export_and_queue_relay_live_postgres_16() -> None:
                 RawExportRequest(device_id=device_a, limit=10, request_id=req_id),
             )
         assert exc_shared.value.audit_reason == "device_not_associated_with_subject"
+
+        # Future-dated device association and future-dated membership both fail closed.
+        for future_subject in (subject_future_assoc, subject_future_member):
+            future_principal = InteractiveUserPrincipal(
+                principal_id=f"user:{future_subject}",
+                subject_id=future_subject,
+                tenant_id=tenant_a,
+                session_id=f"sess-live-{future_subject}",
+                auth_method="oidc",
+                scopes=frozenset({"tenant:read", "privacy:export"}),
+                issuer="https://auth.uad.invalid",
+                audience="uad-api",
+                issued_at=now_box[0],
+                expires_at=now_box[0] + timedelta(hours=1),
+            )
+            with pytest.raises(RawExportError) as exc_future:
+                _export(
+                    export_svc,
+                    future_principal,
+                    RawExportRequest(tenant_id=tenant_a, subject_id=future_subject, limit=10, request_id=req_id),
+                )
+            assert exc_future.value.error_code == "UAD_AUTH_FORBIDDEN"
+            assert exc_future.value.audit_reason == "no_subject_device_association"
         res_a_obs = _export(export_svc,
             principal_a,
             RawExportRequest(

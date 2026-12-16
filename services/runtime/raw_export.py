@@ -839,6 +839,7 @@ class RawExportWorker:
                        AND a.member_id = %s::uuid
                        AND a.role = 'primary_user'
                        AND a.effective_from <= now()
+                       AND m.effective_from <= now()
                        AND (m.effective_to IS NULL OR m.effective_to > now())
                        AND (a.effective_to IS NULL OR a.effective_to > now())
                      ORDER BY a.device_id

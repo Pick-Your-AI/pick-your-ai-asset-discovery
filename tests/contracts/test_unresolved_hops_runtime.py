@@ -133,13 +133,24 @@ class FakePgCursor:
         if "FROM user_data.device_associations AS a" in normalized:
             if self._conn.active_role not in {RAW_ENVELOPE_READER_ROLE, RAW_OBSERVATION_READER_ROLE}:
                 raise PermissionError(f"role {self._conn.active_role} denied SELECT on device_associations")
+            assert "a.effective_from <= now()" in normalized
+            assert "m.effective_from <= now()" in normalized
             param_tid, param_member = params[0], params[1]
+            active_members = {
+                (m["tenant_id"], m["member_id"])
+                for m in self._conn.db.tenant_members
+                if m["tenant_id"] == self._conn.active_tenant == param_tid
+                and m["member_id"] == param_member
+                and m["effective_from"] <= FIXED_NOW
+                and (m["effective_to"] is None or m["effective_to"] > FIXED_NOW)
+            }
             self._rows = sorted(
                 {
                     (r["device_id"], r["effective_from"])
                     for r in self._conn.db.device_associations
                     if r["tenant_id"] == self._conn.active_tenant == param_tid
                     and r["member_id"] == param_member
+                    and (r["tenant_id"], r["member_id"]) in active_members
                     and r["role"] == "primary_user"
                     and r["effective_from"] <= FIXED_NOW
                     and (r["effective_to"] is None or r["effective_to"] > FIXED_NOW)
@@ -327,6 +338,36 @@ class FakePgTxManager:
                 "redacted_at": None,
                 "redaction_reason": None,
             }
+        ]
+        self.tenant_members: list[dict[str, Any]] = [
+            {
+                "tenant_id": TENANT_A,
+                "member_id": MEMBER_A,
+                "role": "member",
+                "effective_from": FIXED_NOW - timedelta(days=1),
+                "effective_to": None,
+            },
+            {
+                "tenant_id": TENANT_A,
+                "member_id": MEMBER_B,
+                "role": "member",
+                "effective_from": FIXED_NOW - timedelta(days=1),
+                "effective_to": None,
+            },
+            {
+                "tenant_id": TENANT_A,
+                "member_id": MEMBER_UNBOUND,
+                "role": "member",
+                "effective_from": FIXED_NOW - timedelta(days=1),
+                "effective_to": None,
+            },
+            {
+                "tenant_id": TENANT_B,
+                "member_id": MEMBER_B,
+                "role": "member",
+                "effective_from": FIXED_NOW - timedelta(days=1),
+                "effective_to": None,
+            },
         ]
         # Subject A owns DEVICE_A; subject B (same tenant) owns DEVICE_B and is
         # also a shared user of DEVICE_A, which grants no raw rows.
@@ -1007,6 +1048,39 @@ def test_raw_export_fails_closed_without_a_subject_device_mapping() -> None:
         _submit_and_run(bad_map_svc, _user(), RawExportRequest(request_id=REQ_ID))
     assert exc_bad_map.value.audit_reason == "subject_not_bound_to_member"
     assert len(tx.connections) == connections_before
+
+
+def test_raw_export_rejects_future_dated_association_and_membership() -> None:
+    tx = FakePgTxManager()
+    svc = AsyncRawExportService(
+        tx,
+        cursor_secret=CURSOR_SECRET,
+        clock=lambda: FIXED_NOW,
+        subject_member_map=SUBJECT_MEMBER_MAP,
+    )
+
+    # Future-dated association fails closed even when membership is active.
+    tx.device_associations[0]["effective_from"] = FIXED_NOW + timedelta(days=7)
+    with pytest.raises(RawExportError) as exc_future_assoc:
+        _submit_and_run(svc, _user(), RawExportRequest(request_id=REQ_ID))
+    assert exc_future_assoc.value.error_code == "UAD_AUTH_FORBIDDEN"
+    assert exc_future_assoc.value.audit_reason == "no_subject_device_association"
+
+    # Future-dated membership fails closed even with an active primary_user association.
+    tx.device_associations[0]["effective_from"] = FIXED_NOW - timedelta(days=1)
+    tx.tenant_members[0]["effective_from"] = FIXED_NOW + timedelta(days=7)
+    with pytest.raises(RawExportError) as exc_future_member:
+        _submit_and_run(svc, _user(), RawExportRequest(request_id=REQ_ID))
+    assert exc_future_member.value.error_code == "UAD_AUTH_FORBIDDEN"
+    assert exc_future_member.value.audit_reason == "no_subject_device_association"
+
+    # Expired membership fails closed even with an active association.
+    tx.tenant_members[0]["effective_from"] = FIXED_NOW - timedelta(days=2)
+    tx.tenant_members[0]["effective_to"] = FIXED_NOW - timedelta(minutes=1)
+    with pytest.raises(RawExportError) as exc_expired_member:
+        _submit_and_run(svc, _user(), RawExportRequest(request_id=REQ_ID))
+    assert exc_expired_member.value.error_code == "UAD_AUTH_FORBIDDEN"
+    assert exc_expired_member.value.audit_reason == "no_subject_device_association"
 
 
 def test_raw_export_consent_and_freeze_gates() -> None:
