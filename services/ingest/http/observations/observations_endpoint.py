@@ -17,13 +17,16 @@ Order of work for POST /v1/observations:batch, stopping at the first failure:
   5. record count bound
   6. every record's tenant_id and device_id equal the credential's (else the
      whole batch is refused: no mixed tenants, no foreign devices)
-  7. per-record validation (#251) and passive-only keys -> per-record status
+  7. per-record validation (#251), passive-only keys and values the store
+     cannot hold (NUL characters, lone surrogates, NaN or Infinity) ->
+     per-record status
   8. one durable transaction for all accepted records; the receipt is
      returned only after it commits
 Steps 1-6 refuse the whole batch and write nothing.
 """
 import importlib.util
 import json
+import math
 from pathlib import Path
 import sqlite3
 import sys
@@ -75,6 +78,29 @@ class Response:
 
 def _error(status, code, detail):
     return Response(status, {"error": {"code": code, "detail": detail}})
+
+
+def _has_unstorable_value(value):
+    """True if PostgreSQL text or jsonb cannot store the value.
+
+    json.loads accepts NaN, Infinity, "\\u0000" and lone surrogates. PostgreSQL
+    refuses all of them, so one such record would fail the whole batch transaction.
+    """
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, float):
+            if not math.isfinite(item):
+                return True
+        elif isinstance(item, str):
+            if "\x00" in item or any("\ud800" <= ch <= "\udfff" for ch in item):
+                return True
+        elif isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return False
 
 
 def _keys_at_any_depth(value):
@@ -193,6 +219,16 @@ class ObservationsEndpoint:
         for index, record in enumerate(records):
             if not isinstance(record, dict):
                 statuses[index] = self._status(index, "rejected", None, None, ["malformed_envelope"])
+                continue
+            if _has_unstorable_value(record):
+                obs_id = record.get("observation_id")
+                statuses[index] = self._status(
+                    index,
+                    "rejected",
+                    None,
+                    obs_id if isinstance(obs_id, str) else None,
+                    ["unstorable_value"],
+                )
                 continue
             errors = envelope_v2.validate(record)
             found = CONTROL_KEYS.intersection(_keys_at_any_depth([record.get("raw_value"),

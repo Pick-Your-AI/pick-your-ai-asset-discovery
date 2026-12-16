@@ -10,7 +10,7 @@ Provides:
   ``/inventory/observations``, ``/privacy/consents``, ``/privacy/exports``,
   ``/privacy/deletions``, ``/catalog/hardware``, ``/catalog/software``,
   ``/search``, ``/admin``
-- ``POST /bff/tenant`` for ``HttpOnly; SameSite=Strict`` session tenant switching
+- ``POST /bff/tenant`` for ``HttpOnly; SameSite=Strict; Secure`` session tenant switching
 
 Invariants:
 - ``tenant_id`` NEVER appears in browser URLs, HTML attributes, or rendered cards.
@@ -259,7 +259,8 @@ class DashboardBffApp:
         tenant_labels: Mapping[str, str] | None = None,
         default_scopes: frozenset[str] | set[str] | None = None,
         default_role: str = "admin",
-        auto_provision_session: bool = True,
+        auto_provision_session: bool = False,
+        cookie_secure: bool = True,
         hardware_catalog_store: hw_catalog.HardwareCatalogStore | None = None,
         software_catalog_store: sw_catalog.SoftwareCatalogStore | None = None,
         clock: Callable[[], datetime] | None = None,
@@ -279,6 +280,7 @@ class DashboardBffApp:
         )
         self.default_role = default_role
         self.auto_provision_session = auto_provision_session
+        self.cookie_secure = cookie_secure
         self.hardware_catalog_store = (
             hardware_catalog_store if hardware_catalog_store is not None else _load_hw_store()
         )
@@ -354,7 +356,15 @@ class DashboardBffApp:
         return record, False
 
     def _session_cookie_header(self, cookie_value: str) -> str:
-        return f"{SESSION_COOKIE_NAME}={cookie_value}; HttpOnly; SameSite=Strict; Path=/"
+        parts = [
+            f"{SESSION_COOKIE_NAME}={cookie_value}",
+            "HttpOnly",
+            "SameSite=Strict",
+            "Path=/",
+        ]
+        if self.cookie_secure:
+            parts.append("Secure")
+        return "; ".join(parts)
 
     def dispatch(
         self,

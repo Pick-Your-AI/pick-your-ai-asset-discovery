@@ -17,7 +17,8 @@
   "compute_opt_in_required": true,
   "source": {
     "name": "universal-asset-discovery",
-    "commit_sha": "5c3d69bb62a4d3696a2342df8a4ce5b4431de7d2"
+    "commit_sha": "8e5da5e1b51416461837ca30040263f22600a2ec",
+    "original_commit_sha": "5c3d69bb62a4d3696a2342df8a4ce5b4431de7d2"
   },
   "input_digests": {
     "schemas/observations/v1.json": "sha256:c7147eea501400f31445486aa0264b14b460fb93c7e19858c33b109c35a9c417",
@@ -28,7 +29,7 @@
     "docs/security/incident-response.md": "sha256:4afdf828b8f52f4273731ddf647cc32d4b1f700bb976168317f6722796590b59"
   },
   "artifact_hashes": {
-    "docs/release/support.md": "sha256:14158ace820e877ad542ec718ecd97f5a06dcd77f7b0d7fdee6b9e63e23fe786",
+    "docs/release/support.md": "sha256:76a99012410e99b4937e746acb9d15142f453b5ed63fe945dd922f99d241f061",
     "tests/contracts/e20_wp13_and_verify_support_triage_and_intake_checklist.py": "sha256:0807c03dcdad8a749278af24f60536cd45180f3aa4ed1797af288da9604dbe9d",
     "synthetic_support_bundle_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
     "synthetic_support_bundle_note": "synthetic placeholder digest for offline support checklist bundle; never grants operational approval"

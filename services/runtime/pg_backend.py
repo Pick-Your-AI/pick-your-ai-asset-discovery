@@ -327,7 +327,14 @@ class PgMembershipStore:
         )
         self._static = dict(static_memberships or {})
 
-    def lookup(self, subject_id: str) -> MembershipRecord | None:
+    def lookup(self, subject_id: str, *, tenant_id: str | None = None) -> MembershipRecord | None:
+        """Return the subject's membership, in ``tenant_id`` when one is given.
+
+        ``tenant_members`` holds one row per (tenant, member), so a subject
+        can belong to several tenants. When the caller names the principal's
+        tenant only that tenant is read; otherwise the configured tenants are
+        tried in order and the first membership found is returned.
+        """
         if not isinstance(subject_id, str) or not subject_id:
             return None
         if subject_id in self._static:
@@ -335,14 +342,22 @@ class PgMembershipStore:
         member_uuid = self.subject_uuid_map.get(subject_id, subject_id)
         if not _UUID_RE.fullmatch(member_uuid):
             return None
+        if tenant_id is not None:
+            if tenant_id not in self.tenant_ids:
+                return None
+            candidates: tuple[str, ...] = (tenant_id,)
+        else:
+            candidates = self.tenant_ids
         try:
-            for tid in self.tenant_ids:
+            for tid in candidates:
                 rows = self.tenant_repo.list_memberships(tid, member_id=member_uuid, limit=1)
                 if rows:
                     row = rows[0]
                     raw_role = str(row.get("role") or "member")
                     role = "admin" if raw_role in {"owner", "admin"} else "member"
+                    eff_from = row.get("effective_from")
                     eff_to = row.get("effective_to")
+                    effective_from = ensure_utc_datetime(eff_from) if eff_from is not None else None
                     expires_at = ensure_utc_datetime(eff_to) if eff_to is not None else None
                     return MembershipRecord(
                         subject_id=subject_id,
@@ -350,6 +365,7 @@ class PgMembershipStore:
                         role=role,
                         revoked=False,
                         expires_at=expires_at,
+                        effective_from=effective_from,
                     )
         except Exception as exc:
             raise PolicyStoreError("membership lookup failed") from exc
@@ -386,7 +402,8 @@ class PgEnrollmentStore:
                                    COALESCE(e.redeemed_device_id, e.device_id)::text AS device_id,
                                    e.collector_type,
                                    e.status AS enrollment_status,
-                                   e.expires_at,
+                                   c.expires_at,
+                                   c.retire_at,
                                    c.revoked_at
                               FROM user_data.collector_credentials AS c
                               JOIN user_data.enrollments AS e
@@ -404,8 +421,16 @@ class PgEnrollmentStore:
                         row.get("enrollment_status") == "redeemed"
                         and row.get("revoked_at") is None
                     )
-                    exp = row.get("expires_at")
-                    expires_at = ensure_utc_datetime(exp) if exp is not None else None
+                    # enrollments.expires_at is the single-use redemption
+                    # deadline (minutes); once redeemed, the collector lives
+                    # as long as its credential: expires_at or an earlier
+                    # retire_at.
+                    deadlines = [
+                        ensure_utc_datetime(v)
+                        for v in (row.get("expires_at"), row.get("retire_at"))
+                        if v is not None
+                    ]
+                    expires_at = min(deadlines) if deadlines else None
                     return EnrollmentRecord(
                         credential_id=str(row["credential_id"]),
                         collector_id=f"col-{row['collector_type']}-{row['credential_id']}",
@@ -837,12 +862,18 @@ class PgBackedRuntimeBackend:
         except Exception:
             return False
 
-    def build_policy_engine(self, *, now: datetime | None = None) -> AuthorizationPolicyEngine:
+    def build_policy_engine(
+        self,
+        *,
+        now: datetime | None = None,
+        clock: Callable[[], datetime] | None = None,
+    ) -> AuthorizationPolicyEngine:
         return AuthorizationPolicyEngine(
             object_store=StubObjectStore(),
             membership_store=self.membership_store,
             enrollment_store=self.enrollment_store,
-            now=now or self.clock(),
+            now=now,
+            clock=clock or (None if now is not None else self.clock),
         )
 
     def build_observations_endpoint(
@@ -869,7 +900,7 @@ class PgBackedRuntimeBackend:
         eff_clock = clock or self.clock
         return ApiRuntimeApp(
             verifier=verifier,
-            policy_engine=self.build_policy_engine(now=eff_clock()),
+            policy_engine=self.build_policy_engine(clock=eff_clock),
             budget_limiter=budget_limiter or BudgetLimiter(),
             tenant_backend=self,
             hardware_catalog_store=self.hardware_catalog_store,
@@ -931,7 +962,18 @@ def fetch_oidc_keyring(
 
 
 class RemoteJwksOidcVerifier(OidcJwtVerifier):
-    """``OidcJwtVerifier`` that loads and refreshes JWKS from ``UAD_OIDC_URL``."""
+    """``OidcJwtVerifier`` that loads and refreshes JWKS from ``UAD_OIDC_URL``.
+
+    The JWKS is re-fetched when a token fails on a key-dependent check
+    (``unknown_kid``, ``invalid_signature`` or ``key_rollover_expired``), so a
+    restarted provider that re-uses its kids with new keys, or a keyring whose
+    local validity window has lapsed, recovers without an API restart. Fetches
+    triggered by failing tokens are rate-limited to one per
+    ``refresh_cooldown_seconds``, so unauthenticated garbage tokens cannot
+    turn every request into an outbound JWKS fetch.
+    """
+
+    _REFRESH_REASONS = frozenset({"unknown_kid", "invalid_signature", "key_rollover_expired"})
 
     def __init__(
         self,
@@ -940,9 +982,14 @@ class RemoteJwksOidcVerifier(OidcJwtVerifier):
         expected_issuer: str,
         expected_audience: str = DEFAULT_AUDIENCE,
         identity_store: IdentityStore,
+        refresh_cooldown_seconds: float = 30.0,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self.oidc_url = oidc_url.rstrip("/")
         self._refresh_lock = threading.Lock()
+        self._refresh_cooldown_seconds = max(0.0, float(refresh_cooldown_seconds))
+        self._monotonic = monotonic
+        self._last_refresh_attempt: float | None = None
         try:
             keyring = fetch_oidc_keyring(self.oidc_url)
         except Exception:
@@ -958,17 +1005,37 @@ class RemoteJwksOidcVerifier(OidcJwtVerifier):
         with self._refresh_lock:
             self._keyring = fetch_oidc_keyring(self.oidc_url)
 
+    def _refresh_if_due(self, seen_keyring: JwkKeyring) -> bool:
+        """Re-fetch the JWKS unless one was attempted within the cooldown.
+
+        Returns ``True`` when the keyring differs from ``seen_keyring`` (either
+        refreshed here or by a concurrent request), so the caller should retry.
+        """
+        with self._refresh_lock:
+            if self._keyring is not seen_keyring:
+                return True
+            current = self._monotonic()
+            last = self._last_refresh_attempt
+            if last is not None and current - last < self._refresh_cooldown_seconds:
+                return False
+            self._last_refresh_attempt = current
+            self._keyring = fetch_oidc_keyring(self.oidc_url)
+            return True
+
     def resolve(self, token: str | None, *, now: datetime | None = None) -> ApiPrincipal:
+        seen_keyring = self._keyring
         try:
             return super().resolve(token, now=now)
         except IdentityResolutionError as exc:
-            if exc.audit_reason == "unknown_kid":
-                try:
-                    self.refresh_keyring()
-                except Exception:
-                    raise exc
-                return super().resolve(token, now=now)
-            raise
+            if exc.audit_reason not in self._REFRESH_REASONS:
+                raise
+            try:
+                refreshed = self._refresh_if_due(seen_keyring)
+            except Exception:
+                raise exc
+            if not refreshed:
+                raise
+            return super().resolve(token, now=now)
 
 
 # ---------------------------------------------------------------------------
@@ -1095,6 +1162,81 @@ def bootstrap_live_lab_database(
                 sw_entries=sw_entries,
             )
     return seed_res
+
+
+# ---------------------------------------------------------------------------
+# Observation history partition rollover (0008 has no DEFAULT partition)
+# ---------------------------------------------------------------------------
+
+HISTORY_PARTITION_ROLLOVER_INTERVAL_S = 3600.0
+HISTORY_PARTITION_ROLLOVER_RETRY_S = 60.0
+
+
+def roll_history_partitions(conn: Any) -> list[str]:
+    """Create any missing ``observation_history_monthly`` partitions up to two months ahead.
+
+    Migration 0008 seeds the current month plus two and has no DEFAULT
+    partition, so history inserts fail once the window runs out. This calls
+    the same bounded, idempotent ``SECURITY DEFINER`` rollover function with
+    the same window as 0008's seed, as ``uad_migrator`` (with a bounded
+    ``lock_timeout`` so partition attachment does not queue ingest writes
+    indefinitely). Returns the partitions it created.
+    """
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute("SET LOCAL ROLE uad_migrator")
+            cur.execute("SET LOCAL lock_timeout = '5s'")
+            cur.execute(
+                """
+                SELECT user_data.ensure_observation_history_partitions(
+                    date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',
+                    date_trunc('month', (now() + interval '2 months') AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+                )
+                """
+            )
+            created = [str(row[0]) for row in cur.fetchall()]
+            cur.execute("RESET ROLE")
+    return created
+
+
+class HistoryPartitionRollover:
+    """Runs ``roll_history_partitions`` from a long-running loop, at most once per interval.
+
+    A failure is reported (exception type only) and retried after
+    ``retry_s``; it never stops the caller's loop.
+    """
+
+    def __init__(
+        self,
+        connect: Callable[[], Any],
+        *,
+        interval_s: float = HISTORY_PARTITION_ROLLOVER_INTERVAL_S,
+        retry_s: float = HISTORY_PARTITION_ROLLOVER_RETRY_S,
+        clock: Callable[[], float] = time.monotonic,
+        log: Callable[[str], None] | None = None,
+    ) -> None:
+        self.connect = connect
+        self.interval_s = interval_s
+        self.retry_s = retry_s
+        self.clock = clock
+        self.log = log or (lambda msg: print(msg, file=sys.stderr, flush=True))
+        self._next_due: float | None = None
+
+    def run_if_due(self) -> list[str] | None:
+        now = self.clock()
+        if self._next_due is not None and now < self._next_due:
+            return None
+        try:
+            with self.connect() as conn:
+                created = roll_history_partitions(conn)
+        except Exception as exc:
+            self._next_due = now + self.retry_s
+            self.log(f"[history-partitions] rollover error: {type(exc).__name__}")
+            return None
+        self._next_due = now + self.interval_s
+        if created:
+            self.log(f"[history-partitions] created {', '.join(created)}")
+        return created
 
 
 def _wait_and_bootstrap_db(dsn: str, *, retries: int = 20, delay_s: float = 1.0) -> None:
@@ -1448,6 +1590,45 @@ def _serve_api_or_ingest_cli(host: str, port: int) -> int:
     return 0
 
 
+def _roll_history_partitions_cli() -> int:
+    pg_dsn = os.environ.get("UAD_PG_DSN", "")
+    if not pg_dsn:
+        raise RuntimeError("UAD_PG_DSN is required")
+    import psycopg  # noqa: PLC0415
+
+    with psycopg.connect(pg_dsn) as conn:
+        created = roll_history_partitions(conn)
+    if created:
+        print(f"[history-partitions] created {', '.join(created)}", file=sys.stderr, flush=True)
+    return 0
+
+
+def _set_worker_ready(ready_marker: Path, ready: bool) -> None:
+    """Write or remove the worker readiness marker that the Compose healthcheck probes.
+
+    The marker exists only after a drain succeeded and is removed when a drain fails,
+    so the probe reports a worker that cannot reach PostgreSQL or the queue as
+    unhealthy. A marker path that cannot be written (for example a missing tmpfs
+    mount) leaves the worker running and unready instead of stopping it.
+    """
+    try:
+        if ready:
+            if ready_marker.is_file():
+                # The loop calls this after every drain (about 4 times a second when
+                # idle); skip the write when the marker is already present.
+                return
+            ready_marker.parent.mkdir(parents=True, exist_ok=True)
+            ready_marker.write_text("ready\n", encoding="utf-8")
+        else:
+            ready_marker.unlink(missing_ok=True)
+    except OSError as exc:
+        print(
+            f"[ingest-worker] readiness marker {'write' if ready else 'removal'} failed: {type(exc).__name__}",
+            file=sys.stderr,
+            flush=True,
+        )
+
+
 def _serve_worker_cli() -> int:
     pg_dsn = os.environ.get("UAD_PG_DSN", "")
     if not pg_dsn:
@@ -1456,11 +1637,21 @@ def _serve_worker_cli() -> int:
     tx_manager = PgTxManager(pg_dsn)
     backend = PgBackedRuntimeBackend(tx_manager)
     worker = backend.build_worker(worker_id=os.environ.get("UAD_WORKER_ID", "alpha-live-lab-worker"))
+
+    rollover: HistoryPartitionRollover | None = None
+    if os.environ.get("UAD_HISTORY_PARTITION_ROLLOVER", "0") == "1":
+        def _connect() -> Any:
+            import psycopg  # noqa: PLC0415
+
+            return psycopg.connect(pg_dsn)
+
+        rollover = HistoryPartitionRollover(_connect)
+
     raw_tenants = os.environ.get("UAD_TENANT_IDS", f"{DEFAULT_TENANT_A},{DEFAULT_TENANT_B}")
     tenants = [t.strip() for t in raw_tenants.split(",") if t.strip()]
     ready_marker = Path(os.environ.get("UAD_WORKER_READY_FILE", "/run/uad-worker/ready"))
-    ready_marker.parent.mkdir(parents=True, exist_ok=True)
-    ready_marker.write_text("ready\n", encoding="utf-8")
+    # A marker left by an earlier container run must not report this run as ready.
+    _set_worker_ready(ready_marker, False)
 
     stop = threading.Event()
 
@@ -1472,10 +1663,12 @@ def _serve_worker_cli() -> int:
 
     last_err_log = 0.0
     while not stop.is_set():
+        if rollover is not None:
+            rollover.run_if_due()
         try:
             worker.drain(tenants, max_messages=50)
-            ready_marker.touch(exist_ok=True)
         except Exception as exc:
+            _set_worker_ready(ready_marker, False)
             now_mono = time.monotonic()
             if now_mono - last_err_log >= 10.0:
                 last_err_log = now_mono
@@ -1484,11 +1677,19 @@ def _serve_worker_cli() -> int:
                     file=sys.stderr,
                     flush=True,
                 )
+        else:
+            _set_worker_ready(ready_marker, True)
         stop.wait(0.25)
     return 0
 
 
-def _serve_dashboard_cli(host: str, port: int) -> int:
+def _serve_dashboard_cli(
+    host: str,
+    port: int,
+    *,
+    auto_provision_session: bool = False,
+    cookie_secure: bool = True,
+) -> int:
     from apps.dashboard_bff.server import DashboardBffApp, serve_bff  # noqa: PLC0415
 
     api_url = os.environ.get("UAD_API_URL", "http://api:8080").rstrip("/")
@@ -1504,7 +1705,8 @@ def _serve_dashboard_cli(host: str, port: int) -> int:
     app = DashboardBffApp(
         default_tenant_id=DEFAULT_TENANT_A,
         authorized_tenants={DEFAULT_TENANT_A},
-        auto_provision_session=True,
+        auto_provision_session=auto_provision_session,
+        cookie_secure=cookie_secure,
         hardware_catalog_store=ApiHttpHardwareCatalogStore(api_url, oidc_url),  # type: ignore[arg-type]
         software_catalog_store=ApiHttpSoftwareCatalogStore(api_url, oidc_url),  # type: ignore[arg-type]
         readiness_check=_check_api_ready,
@@ -1751,11 +1953,26 @@ def _main_cli(argv: list[str] | None = None) -> int:
     }
     for cmd_name, default_port in default_ports.items():
         p = sub.add_parser(cmd_name)
-        p.add_argument("--host", default=os.environ.get("UAD_HOST", "0.0.0.0"))
+        p.add_argument("--host", default=os.environ.get("UAD_HOST", "127.0.0.1"))
         p.add_argument("--port", type=int, default=default_port)
+        if cmd_name == "serve-dashboard":
+            p.add_argument(
+                "--auto-provision-session",
+                action="store_true",
+                default=os.environ.get("UAD_DASHBOARD_AUTO_PROVISION_SESSION", "").lower()
+                in {"1", "true", "yes"},
+                help="Allow unauthenticated visitors to receive an auto-provisioned session (local lab only).",
+            )
+            p.add_argument(
+                "--allow-insecure-http-cookie",
+                action="store_true",
+                default=os.environ.get("UAD_DASHBOARD_ALLOW_INSECURE_COOKIE", "").lower()
+                in {"1", "true", "yes"},
+                help="Omit the Secure cookie attribute for loopback HTTP local lab only.",
+            )
 
     emu = sub.add_parser("serve-emulators")
-    emu.add_argument("--host", default=os.environ.get("UAD_EMULATOR_HOST", "0.0.0.0"))
+    emu.add_argument("--host", default=os.environ.get("UAD_EMULATOR_HOST", "127.0.0.1"))
     emu.add_argument(
         "--boinc-port", type=int, default=int(os.environ.get("UAD_EMULATOR_BOINC_PORT", "31416"))
     )
@@ -1767,6 +1984,7 @@ def _main_cli(argv: list[str] | None = None) -> int:
     )
 
     sub.add_parser("serve-ingest-worker")
+    sub.add_parser("roll-history-partitions")
     col = sub.add_parser("run-collector-agent")
     col.add_argument("--once", action="store_true")
 
@@ -1777,8 +1995,15 @@ def _main_cli(argv: list[str] | None = None) -> int:
         return _serve_api_or_ingest_cli(args.host, args.port)
     if args.command == "serve-ingest-worker":
         return _serve_worker_cli()
+    if args.command == "roll-history-partitions":
+        return _roll_history_partitions_cli()
     if args.command == "serve-dashboard":
-        return _serve_dashboard_cli(args.host, args.port)
+        return _serve_dashboard_cli(
+            args.host,
+            args.port,
+            auto_provision_session=args.auto_provision_session,
+            cookie_secure=not args.allow_insecure_http_cookie,
+        )
     if args.command == "serve-emulators":
         return _serve_emulators_cli(args.host, args.boinc_port, args.fah_port, args.fleet_port)
     if args.command == "run-collector-agent":

@@ -31,7 +31,7 @@
     "docs/adrs/0003-open-decisions.md": "sha256:376c551655a33ed771b5c23a52d1141b9b4539abe6ba465ed94795d16d953bbb"
   },
   "artifact_hashes": {
-    "docs/release/upstream-monitoring.md": "sha256:aa24e5e355f5fe7129d9dec9db7b092a3a1e70af23a2c80aa3edb127c61cce85",
+    "docs/release/upstream-monitoring.md": "sha256:66089ac1065cd1857ccd01f0dfa84e3fb1f6a527c8e6230b5d2432b030bbf023",
     "tests/contracts/e20_wp15_and_verify_upstream_change_triage_ledger.py": "sha256:83c496c9ee024341c6080042fb1abbaa3ea11cc997209bc463967f1b8beb1504",
     "synthetic_upstream_ledger_bundle_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
     "synthetic_upstream_ledger_bundle_note": "synthetic placeholder digest for offline upstream monitoring bundle; never grants operational approval"

@@ -1001,53 +1001,59 @@ def _parse_strict_utc(ts: str, label: str) -> datetime:
     return datetime.fromisoformat(normalized).astimezone(timezone.utc)
 
 
+def _canonical_aad_bytes(aad_payload: Mapping[str, Any]) -> bytes:
+    return json.dumps(dict(aad_payload), sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def _xor_keystream(key: bytes, nonce: bytes, data: bytes) -> bytes:
+    out = bytearray(len(data))
+    counter = 0
+    for offset in range(0, len(data), 32):
+        block = hmac.new(key, nonce + counter.to_bytes(4, "big"), hashlib.sha256).digest()
+        chunk = data[offset : offset + 32]
+        for idx, b in enumerate(chunk):
+            out[offset + idx] = b ^ block[idx]
+        counter += 1
+    return bytes(out)
+
+
 def _seal_backup_artifact(plaintext: bytes, aad_payload: Mapping[str, Any]) -> dict[str, Any]:
     """AAD-bound authenticated envelope transform using an ephemeral CSPRNG key (never persisted)."""
-    aad_bytes = json.dumps(dict(aad_payload), sort_keys=True, separators=(",", ":")).encode("utf-8")
+    aad_bytes = _canonical_aad_bytes(aad_payload)
     aad_sha256 = hashlib.sha256(aad_bytes).hexdigest()
     ephemeral_key = secrets.token_bytes(32)
     nonce = secrets.token_bytes(16)
 
     # Stream cipher keystream derived per-block via HMAC-SHA256(key, nonce || counter),
     # authenticated with Encrypt-then-MAC over AAD || nonce || ciphertext.
-    out = bytearray(len(plaintext))
-    counter = 0
-    for offset in range(0, len(plaintext), 32):
-        block = hmac.new(
-            ephemeral_key, nonce + counter.to_bytes(4, "big"), hashlib.sha256
-        ).digest()
-        chunk = plaintext[offset : offset + 32]
-        for idx, b in enumerate(chunk):
-            out[offset + idx] = b ^ block[idx]
-        counter += 1
-    ciphertext = bytes(out)
+    ciphertext = _xor_keystream(ephemeral_key, nonce, plaintext)
     tag = hmac.new(ephemeral_key, aad_bytes + nonce + ciphertext, hashlib.sha256).digest()
     sealed_blob = nonce + tag + ciphertext
 
-    def _test_decrypt(candidate_blob: bytes, candidate_aad: bytes) -> bytes:
-        if len(candidate_blob) < 48:
+    def unseal(
+        candidate_blob: bytes | None = None,
+        candidate_aad: Mapping[str, Any] | bytes | None = None,
+    ) -> bytes:
+        blob = sealed_blob if candidate_blob is None else candidate_blob
+        if candidate_aad is None:
+            cand_aad_bytes = aad_bytes
+        elif isinstance(candidate_aad, Mapping):
+            cand_aad_bytes = _canonical_aad_bytes(candidate_aad)
+        else:
+            cand_aad_bytes = bytes(candidate_aad)
+        if len(blob) < 48:
             raise DrillSafetyError("DECRYPT_FAILED", "sealed backup artifact truncated")
-        c_nonce = candidate_blob[:16]
-        c_tag = candidate_blob[16:48]
-        c_ct = candidate_blob[48:]
+        c_nonce = blob[:16]
+        c_tag = blob[16:48]
+        c_ct = blob[48:]
         expected_tag = hmac.new(
-            ephemeral_key, candidate_aad + c_nonce + c_ct, hashlib.sha256
+            ephemeral_key, cand_aad_bytes + c_nonce + c_ct, hashlib.sha256
         ).digest()
         if not hmac.compare_digest(c_tag, expected_tag):
             raise DrillSafetyError("AAD_OR_TAG_MISMATCH", "backup artifact AAD/MAC verification failed")
-        plain = bytearray(len(c_ct))
-        c_counter = 0
-        for off in range(0, len(c_ct), 32):
-            blk = hmac.new(
-                ephemeral_key, c_nonce + c_counter.to_bytes(4, "big"), hashlib.sha256
-            ).digest()
-            c_chunk = c_ct[off : off + 32]
-            for idx, b in enumerate(c_chunk):
-                plain[off + idx] = b ^ blk[idx]
-            c_counter += 1
-        return bytes(plain)
+        return _xor_keystream(ephemeral_key, c_nonce, c_ct)
 
-    decrypted = _test_decrypt(sealed_blob, aad_bytes)
+    decrypted = unseal(sealed_blob, aad_bytes)
     if hashlib.sha256(decrypted).digest() != hashlib.sha256(plaintext).digest():
         raise DrillSafetyError("DECRYPT_FAILED", "test-decrypt digest mismatch")
 
@@ -1057,9 +1063,24 @@ def _seal_backup_artifact(plaintext: bytes, aad_payload: Mapping[str, Any]) -> d
         "ciphertext_bytes": len(sealed_blob),
         "ciphertext_sha256": hashlib.sha256(sealed_blob).hexdigest(),
         "aad_sha256": aad_sha256,
-        "decrypted_sql": decrypted.decode("utf-8"),
+        "sealed_blob": sealed_blob,
+        "unseal": unseal,
         "test_decrypt_verified": True,
     }
+
+
+def unseal_backup_artifact(
+    sealed: Mapping[str, Any],
+    aad_payload: Mapping[str, Any] | bytes | None = None,
+    *,
+    blob: bytes | None = None,
+) -> bytes:
+    """Verify AAD/tag and decrypt a sealed backup artifact returned by ``_seal_backup_artifact``."""
+    unseal_fn = sealed.get("unseal")
+    if not callable(unseal_fn):
+        raise DrillSafetyError("DECRYPT_FAILED", "sealed backup artifact missing unseal handle")
+    target_blob = sealed["sealed_blob"] if blob is None else blob
+    return unseal_fn(target_blob, aad_payload)
 
 
 def _find_pg_tool(tool: str) -> str:
@@ -1469,7 +1490,8 @@ def run_4a_backup_restore_tombstone_drill(
     for tomb in normalized_tombstones:
         adapter.write_tombstone(source_db, tomb)
 
-    adapter.restore_target(target_db, sealed["decrypted_sql"])
+    restored_sql = unseal_backup_artifact(sealed, aad_payload).decode("utf-8")
+    adapter.restore_target(target_db, restored_sql)
 
     events_applied = 0
     events_skipped_after_cutoff = 0
@@ -1554,6 +1576,20 @@ def _main_cli(argv: list[str] | None = None) -> int:
         p = sub.add_parser(cmd_name)
         p.add_argument("--host", default="127.0.0.1")
         p.add_argument("--port", type=int, default=8080)
+        if cmd_name == "serve-dashboard":
+            p.add_argument(
+                "--auto-provision-session",
+                action="store_true",
+                default=False,
+                help="Allow unauthenticated visitors to receive an auto-provisioned session (local lab only).",
+            )
+            p.add_argument(
+                "--allow-insecure-http-cookie",
+                action="store_true",
+                default=os.environ.get("UAD_DASHBOARD_ALLOW_INSECURE_COOKIE", "").lower()
+                in {"1", "true", "yes"},
+                help="Omit the Secure cookie attribute for loopback HTTP local lab only.",
+            )
     emu = sub.add_parser("serve-emulators")
     emu.add_argument("--boinc-port", type=int, default=31416)
     emu.add_argument("--fah-port", type=int, default=7396)
@@ -1592,7 +1628,14 @@ def _main_cli(argv: list[str] | None = None) -> int:
     if args.command == "serve-dashboard":
         from apps.dashboard_bff.server import DashboardBffApp, serve_bff
 
-        serve_bff(DashboardBffApp(), host=args.host, port=args.port).serve_forever()
+        serve_bff(
+            DashboardBffApp(
+                auto_provision_session=args.auto_provision_session,
+                cookie_secure=not args.allow_insecure_http_cookie,
+            ),
+            host=args.host,
+            port=args.port,
+        ).serve_forever()
         return 0
     if args.command in {"serve-ingest", "serve-api", "serve-obs-guard"}:
         _serve_health_endpoint(args.host, args.port, args.command)

@@ -2,9 +2,9 @@
 
 - **Issue**: `#521` (`UAD-E07-WP16-T01`), Parent `#489` (`UAD-E07-WP16`), Subtask `#553` (`UAD-E07-WP16-T01-ST01`)
 - **Role**: `USER_DATA_API_ENGINEER`
-- **Contract Directory**: [`services/api/user-data/user-data-correction/`](../../services/api/user-data/user-data-correction/README.md)
-- **Contract Module**: [`services/api/user-data/user-data-correction/user_data_correction.py`](../../services/api/user-data/user-data-correction/user_data_correction.py)
-- **Synthetic Fixture**: [`tests/fixtures/uad/tenant-device/user-data-correction.json`](../../tests/fixtures/uad/tenant-device/user-data-correction.json)
+- **Contract Directory**: [`services/api/user-data/user-data-correction/`](../../../services/api/user-data/user-data-correction/README.md)
+- **Contract Module**: [`services/api/user-data/user-data-correction/user_data_correction.py`](../../../services/api/user-data/user-data-correction/user_data_correction.py)
+- **Synthetic Fixture**: [`tests/fixtures/uad/tenant-device/user-data-correction.json`](../../../tests/fixtures/uad/tenant-device/user-data-correction.json)
 - **Dependencies**: device observations (#514, immutable observations with lineage), scoped user_data access (#519, tenant boundary and roles), conflict resolution (#282, append-only superseding decisions).
 
 ## Core Invariants
@@ -13,7 +13,7 @@
 2. **Authorized Scope Only**: `owner`, `admin` and `operator` may correct; `member` is refused with `unauthorized_role`. The corrected value becomes current only within the authorized tenant's view.
 3. **Fail Closed On Cross-Tenant And Unknown**: a record outside the caller's tenant and an unknown record give the identical refusal `cross_tenant_or_unknown`; the detail goes to the internal audit path, never to the caller.
 4. **Concurrent Edits Never Overwrite**: every correction names the base version it supersedes; a stale base version refuses with `stale_version`, so the first writer's value survives.
-5. **Rollback Preserves Evidence**: a rollback is itself a superseding correction restoring the previous value; the original correction and the rollback both remain on record.
+5. **Rollback Preserves Evidence**: a rollback is itself a superseding correction restoring the previous value; the original correction and the rollback both remain on record. Only the current correction can be rolled back: if a later correction superseded it, the rollback refuses with `stale_version` so the later value is never silently discarded; a correction that was already rolled back refuses with `already_rolled_back`.
 6. **As-Of Queries Are Deterministic**: `as_of` returns the value current at the asked time — the original value before the correction, the corrected value after.
 7. **Shared Catalogs Untouched**: no operation in this contract can mutate hardware_catalog or software_catalog records (`unknown_operation` for anything else).
 

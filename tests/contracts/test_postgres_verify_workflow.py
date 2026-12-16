@@ -13,7 +13,7 @@ PG_WORKFLOW = ROOT / ".github" / "workflows" / "postgres-verify.yml"
 VALIDATE_WORKFLOW = ROOT / ".github" / "workflows" / "validate.yml"
 
 ALLOWED_ACTIONS = {"actions/checkout", "actions/setup-python"}
-PINNED_VALIDATE_SHA256 = "cf12622d0f7615dec6264a0b3ca6b87eb70a1e9d3e3add40062d8808b9715056"
+PINNED_VALIDATE_SHA256 = "345bdcfa630004288eb0311a5513e638d461817e742f6224f80d54499a08db9b"
 
 
 def _workflow_text() -> str:
@@ -60,3 +60,12 @@ def test_no_credentials_or_secrets() -> None:
     assert "secrets" not in text
     assert not re.search(r"\$\{\{\s*secrets\.", text)
     assert not re.search(r"(?i)(token|password)\s*:\s*\$", text)
+
+
+def test_live_postgres_tests_outside_database_run_in_ci() -> None:
+    """Tests that read UAD_TEST_PG_DSN skip without it, so this step is their only CI run."""
+    text = _workflow_text()
+    assert "name: Run live PostgreSQL 16 tests outside database/" in text
+    assert "grep -rlE 'UAD_TEST_PG_DSN|admin_from_env' tests migrations deploy --include='test_*.py'" in text
+    assert 'test "${#live_tests[@]}" -gt 0' in text
+    assert 'PYTHONPATH=packages pytest -q "${live_tests[@]}"' in text
