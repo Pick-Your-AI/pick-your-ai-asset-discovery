@@ -57,8 +57,10 @@ from services.runtime.live_lab import (  # noqa: E402
     DrillSafetyError,
     IngestWorkerLoop,
     ObservabilityGuardError,
+    _seal_backup_artifact,
     run_4a_backup_restore_tombstone_drill,
     seed_5a_synthetic_catalog,
+    unseal_backup_artifact,
     validate_obs_telemetry_guard,
 )
 from services.runtime.oidc_jwks import (  # noqa: E402
@@ -1327,6 +1329,8 @@ def test_4a_drill_safety_guards_and_tombstone_cutoff_reconciliation() -> None:
     manifest_text = json.dumps(res["manifest"])
     assert "kms://synthetic-alpha/backup-key-01" in manifest_text
     assert res["manifest"]["verification"]["test_decrypt_verified"] is True
+    assert adapter.restored_sql == adapter.dump_source("uad_lab_src_01")
+    assert "SELECT 1;" not in manifest_text
 
     # Negative: reintroduced deleted row fails closed
     with pytest.raises(DrillSafetyError) as exc_reintro:
@@ -1340,3 +1344,50 @@ def test_4a_drill_safety_guards_and_tombstone_cutoff_reconciliation() -> None:
             db_adapter=_FakeDrillAdapter(remaining_tombstoned=1),
         )
     assert exc_reintro.value.code == "TOMBSTONE_REINTRODUCED"
+
+
+def test_4a_sealed_backup_artifact_withholds_plaintext_and_enforces_aad() -> None:
+    sql_bytes = b"-- pg_dump --no-owner\nCREATE TABLE user_data.probe(id uuid);\nSELECT 42;\n"
+    aad = {
+        "backup_id": "bkp-synthetic-0001",
+        "environment": "alpha-synthetic-lab",
+        "migration_version": "0001",
+        "retention_class": "platform_backups",
+        "key_ref": "kms://synthetic-alpha/backup-key-01",
+        "key_version": "1",
+    }
+    sealed = _seal_backup_artifact(sql_bytes, aad)
+
+    assert "decrypted_sql" not in sealed
+    assert isinstance(sealed["sealed_blob"], bytes)
+    assert b"CREATE TABLE user_data.probe" not in sealed["sealed_blob"]
+    assert b"SELECT 42;" not in sealed["sealed_blob"]
+
+    # Valid AAD decrypts cleanly to exact SQL
+    assert unseal_backup_artifact(sealed, aad) == sql_bytes
+    assert sealed["unseal"](sealed["sealed_blob"], aad) == sql_bytes
+
+    # Tampered ciphertext raises AAD_OR_TAG_MISMATCH
+    tampered_ct = bytearray(sealed["sealed_blob"])
+    tampered_ct[-1] ^= 0x01
+    with pytest.raises(DrillSafetyError) as exc_ct:
+        unseal_backup_artifact(sealed, aad, blob=bytes(tampered_ct))
+    assert exc_ct.value.code == "AAD_OR_TAG_MISMATCH"
+
+    # Tampered tag raises AAD_OR_TAG_MISMATCH
+    tampered_tag = bytearray(sealed["sealed_blob"])
+    tampered_tag[16] ^= 0xFF
+    with pytest.raises(DrillSafetyError) as exc_tag:
+        unseal_backup_artifact(sealed, aad, blob=bytes(tampered_tag))
+    assert exc_tag.value.code == "AAD_OR_TAG_MISMATCH"
+
+    # Wrong AAD raises AAD_OR_TAG_MISMATCH
+    wrong_aad = {**aad, "backup_id": "bkp-synthetic-9999"}
+    with pytest.raises(DrillSafetyError) as exc_aad:
+        unseal_backup_artifact(sealed, wrong_aad)
+    assert exc_aad.value.code == "AAD_OR_TAG_MISMATCH"
+
+    # Truncated blob raises DECRYPT_FAILED
+    with pytest.raises(DrillSafetyError) as exc_trunc:
+        unseal_backup_artifact(sealed, aad, blob=sealed["sealed_blob"][:47])
+    assert exc_trunc.value.code == "DECRYPT_FAILED"
