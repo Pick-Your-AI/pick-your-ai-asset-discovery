@@ -33,7 +33,7 @@ Schedule dates depend on accepted ownership, measurable performance targets, and
 
 ### 1. Evidence Format & Mutually Exclusive Disposition States
 
-Each milestone in `tests/fixtures/release/e20-wp19/receipt.json` records `acceptance_disposition`. Each check records both `expected_disposition` and `actual_disposition`. All disposition fields use the four states below. An `observed_pass` is never inferred from `not_run`, `not_supported`, or absent evidence. Unrecognized dispositions fail closed. Checks with unrecognized dispositions report `UNKNOWN_DISPOSITION_REJECTED`.
+Each milestone in `tests/fixtures/release/e20-wp19/receipt.json` records `acceptance_disposition`. Each check records both `expected_disposition` and `actual_disposition`. All disposition fields use the four states below. An `observed_pass` is never inferred from `not_run`, `not_supported`, or absent evidence. Unrecognized dispositions fail closed, and the milestone or check reports `UNKNOWN_DISPOSITION_REJECTED`.
 
 | Disposition | Meaning | Roadmap & Gate Effect |
 | --- | --- | --- |
