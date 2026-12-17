@@ -26,7 +26,7 @@ and the parent T01 verifier (``tests/contracts/e19_wp17_draft_unit_work_contract
     ``database/architecture/storage/access_matrix.json``) and disjoint artifact
     writer leases with independent reviewers.
   - Positive controls (``PC-01``..``PC-06``) and fail-closed negative controls
-    (``NC-01``..``NC-25``).
+    (``NC-01``..``NC-28``).
 
 100% offline, Python 3.12+ stdlib + pytest only, synthetic fixtures only.
 """
@@ -716,7 +716,7 @@ def test_st01_positive_controls_pass(case: dict[str, Any]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 3. Fail-closed negative controls (NC-01..NC-25) and runtime boundary checks
+# 3. Fail-closed negative controls (NC-01..NC-28) and runtime boundary checks
 # ---------------------------------------------------------------------------
 
 
