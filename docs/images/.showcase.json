@@ -1,25 +1,31 @@
 {
+ "config_sha256": "300b5450ece5975a6c6b35a7550fd3e8921fad5cd5d31a727fdd69af2f4db4e1",
  "evidence": {
   "config_sha256": "300b5450ece5975a6c6b35a7550fd3e8921fad5cd5d31a727fdd69af2f4db4e1",
   "inputs": {
-   "description": "Cross-platform hardware, software, and compute asset discovery using BOINC, Folding@home, Fleet, osquery and native collectors.",
+   "description": "Collect hardware and software asset inventories passively into three isolated PostgreSQL schemas for Pick Your AI.",
    "icon_sha256": "89997b7861ca470b3abf9a545d2aba883b7b253d371736727770f454f8466acc",
    "language": "Python",
    "license": "MIT",
    "override_sha256": "3bb7b7f6b615f50531029b6cef0433a6384e1e4766d15de2a1cca9c717600c34",
    "owner": "Pick-Your-AI",
    "repo": "pick-your-ai-asset-discovery",
-   "topics": [],
+   "topics": [
+    "asset-discovery",
+    "boinc",
+    "fleet",
+    "folding-at-home",
+    "hardware-inventory",
+    "infrastructure",
+    "osquery",
+    "pick-your-ai",
+    "python",
+    "software-inventory"
+   ],
    "type": "infrastructure",
    "visibility": "public"
   },
-  "missing": [
-   "generation:docs/images/banner.png",
-   "generation:docs/images/card.svg",
-   "staged:README.md",
-   "staged:docs/images/banner.png",
-   "staged:docs/images/card.svg"
-  ],
+  "missing": [],
   "outputs": {
    "README.md": {
     "sha256": "304d9bca77f3a5637605787521494a226594fe93ebe9a2559976a9c1d4e0177c"
@@ -35,19 +41,31 @@
   "scope": "recorded-outputs",
   "version": 1
  },
+ "fingerprint": "e9c3c8e1deba3696482b9b870a336a5b24497e88831eea35534189067e409380",
+ "inputs": {
+  "description": "Collect hardware and software asset inventories passively into three isolated PostgreSQL schemas for Pick Your AI.",
+  "icon_sha256": "89997b7861ca470b3abf9a545d2aba883b7b253d371736727770f454f8466acc",
+  "language": "Python",
+  "license": "MIT",
+  "override_sha256": "3bb7b7f6b615f50531029b6cef0433a6384e1e4766d15de2a1cca9c717600c34",
+  "owner": "Pick-Your-AI",
+  "repo": "pick-your-ai-asset-discovery",
+  "topics": [
+   "asset-discovery",
+   "boinc",
+   "fleet",
+   "folding-at-home",
+   "hardware-inventory",
+   "infrastructure",
+   "osquery",
+   "pick-your-ai",
+   "python",
+   "software-inventory"
+  ],
+  "type": "infrastructure",
+  "visibility": "public"
+ },
  "outputs": {
-  "README.md": {
-   "bytes": 14618,
-   "fingerprint": "f6008b81b0520ba032cbe5ecfbb389d0297e5bdaeebfe9ef93d070a71d82a074",
-   "repository_id": 1484294195,
-   "sha256": "304d9bca77f3a5637605787521494a226594fe93ebe9a2559976a9c1d4e0177c",
-   "staged_description": {
-    "live_description_sha256": "ee76bf1fcacb3fbff8802784bf66e268b5dbdd3c447b1ec5c18dd457c5d025c4",
-    "sha256": "eee2b9a420b7821cf4ca8e2f7a5038e4920ee716dbf385b61739fba81af6fe05",
-    "text": "Collect hardware and software asset inventories passively into three isolated PostgreSQL schemas for Pick Your AI."
-   },
-   "tagline_sha256": "0a57f490c7a2133ab77ca25a154623105cc92f23153df56d838717ed00a47042"
-  },
   "banner.png": {
    "bytes": 108465,
    "chips": [
@@ -96,7 +114,7 @@
      "text": "Go"
     }
    ],
-   "fingerprint": "3820553aa49991d9552e17258e0b9df1fb45f4b3ec98a00174295bb691535a70",
+   "fingerprint": "e9c3c8e1deba3696482b9b870a336a5b24497e88831eea35534189067e409380",
    "icon_source": "repo",
    "px": [
     2560,
@@ -104,30 +122,20 @@
    ],
    "repository_id": 1484294195,
    "scale": 2,
-   "sha256": "ee4267631726a61d2f203f4a51d737569bff9a052b437d5d4b5279d1616ff44d",
-   "staged_description": {
-    "live_description_sha256": "ee76bf1fcacb3fbff8802784bf66e268b5dbdd3c447b1ec5c18dd457c5d025c4",
-    "sha256": "eee2b9a420b7821cf4ca8e2f7a5038e4920ee716dbf385b61739fba81af6fe05",
-    "text": "Collect hardware and software asset inventories passively into three isolated PostgreSQL schemas for Pick Your AI."
-   }
+   "sha256": "ee4267631726a61d2f203f4a51d737569bff9a052b437d5d4b5279d1616ff44d"
   },
   "card.svg": {
    "bytes": 31483,
-   "fingerprint": "3820553aa49991d9552e17258e0b9df1fb45f4b3ec98a00174295bb691535a70",
+   "fingerprint": "e9c3c8e1deba3696482b9b870a336a5b24497e88831eea35534189067e409380",
    "repository_id": 1484294195,
-   "sha256": "fdd3ab3426556bb848461109ec22cc8f3083eb2bdd9484d98a426884b097c2e2",
-   "staged_description": {
-    "live_description_sha256": "ee76bf1fcacb3fbff8802784bf66e268b5dbdd3c447b1ec5c18dd457c5d025c4",
-    "sha256": "eee2b9a420b7821cf4ca8e2f7a5038e4920ee716dbf385b61739fba81af6fe05",
-    "text": "Collect hardware and software asset inventories passively into three isolated PostgreSQL schemas for Pick Your AI."
-   }
+   "sha256": "fdd3ab3426556bb848461109ec22cc8f3083eb2bdd9484d98a426884b097c2e2"
   }
  },
  "provenance": {
-  "fingerprint": "f6008b81b0520ba032cbe5ecfbb389d0297e5bdaeebfe9ef93d070a71d82a074",
-  "first_run_at": "2026-12-18T02:10:19Z",
-  "last_changed_at": "2026-12-18T02:10:19Z",
-  "last_run_at": "2026-12-18T02:10:19Z",
+  "fingerprint": "e9c3c8e1deba3696482b9b870a336a5b24497e88831eea35534189067e409380",
+  "first_run_at": "2026-12-18T20:19:47Z",
+  "last_changed_at": "2026-12-18T20:19:47Z",
+  "last_run_at": "2026-12-18T20:19:47Z",
   "publisher": "CompleteTech LLC",
   "run_count": 1,
   "skill": "github-showcase-skill",
