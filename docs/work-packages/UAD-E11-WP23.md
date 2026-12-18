@@ -57,5 +57,6 @@ Deliver a permission-aware Windows native correlation adapter for **Windows x86-
 ## 4. Honesty Boundary and Unresolved Inputs
 
 - Offline verification runs at tier `F0` (`evidence_grade: "offline-synthetic"`, `actual_environment: "offline"`).
+- Gate status: see the [gate record](UAD-E11-WP23-WP29-gate-record.md) — `F0` is recorded as an offline contract pass only; this work package and the `PLAT-WINDOWS` (`F3`) gate stay open until the named owner records the `F3` receipt.
 - `project/platform-matrix.yaml` retains `status: "not-yet-verified"` and `evidence: null` for both `Windows x86-64` and `Windows ARM64` until separately approved isolated `F3` lab host receipts are collected.
 - Cross-architecture parity promotion (`Windows x86-64` <-> `Windows ARM64`) fails closed (`cross_arch_parity_forbidden`).
