@@ -34,7 +34,7 @@
     },
     {
       "path": ".github/workflows/validate.yml",
-      "sha256": "sha256:345bdcfa630004288eb0311a5513e638d461817e742f6224f80d54499a08db9b"
+      "sha256": "sha256:bee4684faef24955e95fbbe0640183322a1c9d91d0306d826c22e68c3e1a7620"
     }
   ],
   "scoped_branch_rules": [
