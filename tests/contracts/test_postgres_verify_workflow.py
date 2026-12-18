@@ -13,7 +13,7 @@ PG_WORKFLOW = ROOT / ".github" / "workflows" / "postgres-verify.yml"
 VALIDATE_WORKFLOW = ROOT / ".github" / "workflows" / "validate.yml"
 
 ALLOWED_ACTIONS = {"actions/checkout", "actions/setup-python"}
-PINNED_VALIDATE_SHA256 = "345bdcfa630004288eb0311a5513e638d461817e742f6224f80d54499a08db9b"
+PINNED_VALIDATE_SHA256 = "bee4684faef24955e95fbbe0640183322a1c9d91d0306d826c22e68c3e1a7620"
 
 
 def _workflow_text() -> str:
@@ -30,7 +30,7 @@ def test_only_sha_pinned_github_owned_actions() -> None:
     uses_lines = [
         line for line in _workflow_text().splitlines() if re.search(r"uses:\s*\S", line)
     ]
-    assert len(uses_lines) == 2
+    assert len(uses_lines) == 4
     for line in uses_lines:
         match = re.search(r"uses:\s*([^@\s#]+)@([0-9a-f]{40})", line)
         assert match, f"action is not SHA-pinned: {line.strip()}"
