@@ -13,7 +13,7 @@ PG_WORKFLOW = ROOT / ".github" / "workflows" / "postgres-verify.yml"
 VALIDATE_WORKFLOW = ROOT / ".github" / "workflows" / "validate.yml"
 
 ALLOWED_ACTIONS = {"actions/checkout", "actions/setup-python"}
-PINNED_VALIDATE_SHA256 = "bee4684faef24955e95fbbe0640183322a1c9d91d0306d826c22e68c3e1a7620"
+PINNED_VALIDATE_SHA256 = "d4b62864a8baab717e7bfc7c86634111c13a15b3e81b101b01ed846e90aa4452"
 
 
 def _workflow_text() -> str:

@@ -35,7 +35,7 @@ jobs:
       - name: Validate artifacts offline
         run: python3 -B scripts/validation/validate_artifacts.py
       - name: Run tests
-        run: PYTHONPATH=packages pytest -q -n auto
+        run: PYTHONPATH=packages pytest -q -n auto --dist=loadfile
 
   postgres-verify:
     name: Verify PostgreSQL integration
