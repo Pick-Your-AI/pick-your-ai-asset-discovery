@@ -777,13 +777,13 @@ def test_dockerfile_smoke_script_and_alpha_live_lab_workflow_contract() -> None:
     assert len(re.findall(r"^\s*contents:\s*read\s*$", wf_text, re.M)) >= 2
     assert "runs-on: ubuntu-24.04" in wf_text
     uses_lines = [line for line in wf_text.splitlines() if re.search(r"uses:\s*\S", line)]
-    assert len(uses_lines) == 2
+    assert len(uses_lines) == 3
     for line in uses_lines:
-        m = re.search(r"uses:\s*(actions/(?:checkout|setup-python))@([0-9a-f]{40})", line)
-        assert m, f"action must be SHA-pinned actions/checkout or actions/setup-python: {line}"
+        m = re.search(r"uses:\s*(actions/(?:checkout|setup-python|cache))@([0-9a-f]{40})", line)
+        assert m, f"action must be SHA-pinned actions/checkout, actions/setup-python, or actions/cache: {line}"
     assert "docker compose -f deploy/compose/alpha-live-lab/compose.yaml config -q" in wf_text
-    assert "docker compose -f deploy/compose/alpha-live-lab/compose.yaml build oidc-stub" in wf_text
-    assert "docker compose -f deploy/compose/alpha-live-lab/compose.yaml up -d --build --wait" in wf_text
+    assert "docker buildx build" in wf_text
+    assert "docker compose -f deploy/compose/alpha-live-lab/compose.yaml up -d --no-build --wait" in wf_text
     assert "python3 -B deploy/compose/alpha-live-lab/smoke_live_compose.py" in wf_text
     assert "docker compose -f deploy/compose/alpha-live-lab/compose.yaml down -v" in wf_text
     assert "secrets" not in wf_text
