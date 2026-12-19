@@ -1,0 +1,7 @@
+# Content overrides for the showcase banner and card (colours and fonts come from the skill's brand data).
+for: Pick-Your-AI/pick-your-ai-asset-discovery
+type: infrastructure
+subtitle: "Passive discovery across three isolated PostgreSQL schemas"
+chips:
+  key: ["Project 17"]
+  attrs: ["PG 16", "Python", "Go"]

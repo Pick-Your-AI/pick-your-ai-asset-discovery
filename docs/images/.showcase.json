@@ -1,0 +1,158 @@
+{
+ "config_sha256": "300b5450ece5975a6c6b35a7550fd3e8921fad5cd5d31a727fdd69af2f4db4e1",
+ "evidence": {
+  "config_sha256": "300b5450ece5975a6c6b35a7550fd3e8921fad5cd5d31a727fdd69af2f4db4e1",
+  "inputs": {
+   "description": "Collect hardware and software asset inventories passively into three isolated PostgreSQL schemas for Pick Your AI.",
+   "icon_sha256": "89997b7861ca470b3abf9a545d2aba883b7b253d371736727770f454f8466acc",
+   "language": "Python",
+   "license": "MIT",
+   "override_sha256": "3bb7b7f6b615f50531029b6cef0433a6384e1e4766d15de2a1cca9c717600c34",
+   "owner": "Pick-Your-AI",
+   "repo": "pick-your-ai-asset-discovery",
+   "topics": [
+    "asset-discovery",
+    "boinc",
+    "fleet",
+    "folding-at-home",
+    "hardware-inventory",
+    "infrastructure",
+    "osquery",
+    "pick-your-ai",
+    "python",
+    "software-inventory"
+   ],
+   "type": "infrastructure",
+   "visibility": "public"
+  },
+  "missing": [],
+  "outputs": {
+   "README.md": {
+    "sha256": "304d9bca77f3a5637605787521494a226594fe93ebe9a2559976a9c1d4e0177c"
+   },
+   "docs/images/banner.png": {
+    "sha256": "ee4267631726a61d2f203f4a51d737569bff9a052b437d5d4b5279d1616ff44d"
+   },
+   "docs/images/card.svg": {
+    "sha256": "fdd3ab3426556bb848461109ec22cc8f3083eb2bdd9484d98a426884b097c2e2"
+   }
+  },
+  "pending_jobs": false,
+  "scope": "recorded-outputs",
+  "version": 1
+ },
+ "fingerprint": "e9c3c8e1deba3696482b9b870a336a5b24497e88831eea35534189067e409380",
+ "inputs": {
+  "description": "Collect hardware and software asset inventories passively into three isolated PostgreSQL schemas for Pick Your AI.",
+  "icon_sha256": "89997b7861ca470b3abf9a545d2aba883b7b253d371736727770f454f8466acc",
+  "language": "Python",
+  "license": "MIT",
+  "override_sha256": "3bb7b7f6b615f50531029b6cef0433a6384e1e4766d15de2a1cca9c717600c34",
+  "owner": "Pick-Your-AI",
+  "repo": "pick-your-ai-asset-discovery",
+  "topics": [
+   "asset-discovery",
+   "boinc",
+   "fleet",
+   "folding-at-home",
+   "hardware-inventory",
+   "infrastructure",
+   "osquery",
+   "pick-your-ai",
+   "python",
+   "software-inventory"
+  ],
+  "type": "infrastructure",
+  "visibility": "public"
+ },
+ "outputs": {
+  "banner.png": {
+   "bytes": 108465,
+   "chips": [
+    {
+     "box": [
+      520,
+      235.8,
+      116.3,
+      38
+     ],
+     "kind": "key",
+     "source": "override",
+     "text": "Project 17"
+    },
+    {
+     "box": [
+      648.3,
+      235.8,
+      79.1,
+      38
+     ],
+     "kind": "attr",
+     "source": "override",
+     "text": "PG 16"
+    },
+    {
+     "box": [
+      739.4,
+      235.8,
+      96.1,
+      38
+     ],
+     "kind": "attr",
+     "source": "override",
+     "text": "Python"
+    },
+    {
+     "box": [
+      847.5,
+      235.8,
+      57.3,
+      38
+     ],
+     "kind": "attr",
+     "source": "override",
+     "text": "Go"
+    }
+   ],
+   "fingerprint": "e9c3c8e1deba3696482b9b870a336a5b24497e88831eea35534189067e409380",
+   "icon_source": "repo",
+   "px": [
+    2560,
+    720
+   ],
+   "repository_id": 1484294195,
+   "scale": 2,
+   "sha256": "ee4267631726a61d2f203f4a51d737569bff9a052b437d5d4b5279d1616ff44d"
+  },
+  "card.svg": {
+   "bytes": 31483,
+   "fingerprint": "e9c3c8e1deba3696482b9b870a336a5b24497e88831eea35534189067e409380",
+   "repository_id": 1484294195,
+   "sha256": "fdd3ab3426556bb848461109ec22cc8f3083eb2bdd9484d98a426884b097c2e2"
+  }
+ },
+ "provenance": {
+  "fingerprint": "e9c3c8e1deba3696482b9b870a336a5b24497e88831eea35534189067e409380",
+  "first_run_at": "2026-12-18T20:19:47Z",
+  "last_changed_at": "2026-12-18T20:19:47Z",
+  "last_run_at": "2026-12-18T20:19:47Z",
+  "publisher": "CompleteTech LLC",
+  "run_count": 1,
+  "skill": "github-showcase-skill",
+  "skill_url": "https://github.com/CompleteTech-Skills/github-showcase-skill",
+  "skill_version": "1.0.0",
+  "standard": "ct-std-v1",
+  "surfaces": [
+   "README.md",
+   "docs/images/banner.png",
+   "docs/images/card.svg"
+  ],
+  "target": {
+   "id": "Pick-Your-AI/pick-your-ai-asset-discovery",
+   "kind": "repo"
+  }
+ },
+ "schema": 1,
+ "skill_version": "1.0.0",
+ "standard": "ct-std-v1"
+}
