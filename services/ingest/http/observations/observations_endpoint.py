@@ -199,10 +199,14 @@ class ObservationsEndpoint:
         declared = headers.get("content-length")
         if declared is not None:
             normalized_length = declared.strip()
-            if (
-                not (normalized_length.isascii() and normalized_length.isdigit())
-                or int(normalized_length) > self.max_batch_bytes
-            ):
+            try:
+                too_large = (
+                    not (normalized_length.isascii() and normalized_length.isdigit())
+                    or int(normalized_length) > self.max_batch_bytes
+                )
+            except ValueError:  # more digits than int() accepts, so far over the limit
+                too_large = True
+            if too_large:
                 return _error(413, "batch_too_large", f"limit is {self.max_batch_bytes} bytes")
         if len(body) > self.max_batch_bytes:
             return _error(413, "batch_too_large", f"limit is {self.max_batch_bytes} bytes")

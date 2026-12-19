@@ -1031,14 +1031,17 @@ class ApiHttpHandler(BaseHTTPRequestHandler):
     def _handle(self, method: str) -> None:
         raw_headers = dict(self.headers.items())
         declared = (self.headers.get("Content-Length", "0") or "0").strip()
-        if not (declared.isascii() and declared.isdigit()):
+        try:
+            length = int(declared) if declared.isascii() and declared.isdigit() else -1
+        except ValueError:  # more digits than int() accepts
+            length = -1
+        if length < 0:
             self.close_connection = True
             self._send(self.app.invalid_framing(raw_headers))
             return
         for key in list(raw_headers):
             if key.lower() == "content-length":
                 raw_headers[key] = declared
-        length = int(declared)
         body = self.rfile.read(min(length, _MIN_JSON_LIMIT_BYTES + 1)) if length > 0 else b""
         resp = self.app.dispatch(
             method, self.path, raw_headers, body

@@ -267,3 +267,35 @@ def test_exceeds_json_depth_counts_lists_and_objects() -> None:
     assert obs_http.exceeds_json_depth({"a": [1, {"b": [[]]}]}, limit=4)
     assert not obs_http.exceeds_json_depth("text", limit=0)
     assert obs_http.exceeds_json_depth(json.loads(_nested(5_000)))
+
+
+@pytest.mark.parametrize("header_value", ["1" * 5_000, "0" * 4_999 + "1"])
+def test_overlong_content_length_answers_400_and_closes_connection(runtime, header_value: str) -> None:
+    server = _Server(runtime["app"])
+    try:
+        reply = server.raw(
+            f"POST {CONSENTS} HTTP/1.1\r\nHost: x\r\nX-Request-Id: {REQ_ID}\r\nContent-Length: {header_value}\r\n\r\n".encode()
+        )
+    finally:
+        server.close()
+    status, body = _status_and_body(reply)
+    assert status == 400
+    doc = json.loads(body)
+    assert doc["code"] == "UAD_REQ_INVALID_FORMAT"
+    assert doc["request_id"] == REQ_ID
+
+
+@pytest.mark.parametrize("header_value", ["1" * 5_000, "0" * 4_999 + "1"])
+def test_endpoint_rejects_overlong_content_length_as_batch_too_large(runtime, header_value: str) -> None:
+    endpoint = _fresh_app(runtime).observations_endpoint
+    res = endpoint.handle(
+        "POST",
+        {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {runtime['collector']}",
+            "Content-Length": header_value,
+        },
+        b"{}",
+    )
+    assert res.status == 413
+    assert res.body["error"]["code"] == "batch_too_large"
