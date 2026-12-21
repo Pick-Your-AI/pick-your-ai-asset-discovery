@@ -28,10 +28,10 @@
     "docs/security/licenses.md": "sha256:a86da6e217f9ac7e3d8dc7a9cbf89b6382596bbfb19df82a9a897f4f2eed95d9",
     "docs/security/dependency-scanning.md": "sha256:bd07ffa1098848db8b9114845b045d714fc469d8457ed61e7225058ae03c4bbf",
     "docs/security/vulnerability-scanning.md": "sha256:dab69241a39a63f5ad5cd74447353482015d247c576576b7a1c7581f54e26597",
-    "docs/adrs/0003-open-decisions.md": "sha256:376c551655a33ed771b5c23a52d1141b9b4539abe6ba465ed94795d16d953bbb"
+    "docs/adrs/0003-open-decisions.md": "sha256:d79e7aa9e5289c2a8d23b825cae1155b7f2d27f20dc2dc37be22177d968d5beb"
   },
   "artifact_hashes": {
-    "docs/release/upstream-monitoring.md": "sha256:66089ac1065cd1857ccd01f0dfa84e3fb1f6a527c8e6230b5d2432b030bbf023",
+    "docs/release/upstream-monitoring.md": "sha256:1ee228fbdfcd3b45aaa8534884ac4ac790cb7b046b31a81fbbb2fb50c152ac23",
     "tests/contracts/e20_wp15_and_verify_upstream_change_triage_ledger.py": "sha256:83c496c9ee024341c6080042fb1abbaa3ea11cc997209bc463967f1b8beb1504",
     "synthetic_upstream_ledger_bundle_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
     "synthetic_upstream_ledger_bundle_note": "synthetic placeholder digest for offline upstream monitoring bundle; never grants operational approval"

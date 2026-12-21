@@ -18,8 +18,8 @@ Schedule dates depend on accepted ownership, measurable performance targets, and
 
 ## Roadmap Governance, Dependency Map & Review Cadence (`UAD-E20-WP19-T01`)
 
-- **Issue:** [UAD-E20-WP19-T01 (#1522)](https://github.com/Pick-Your-AI/universal-asset-discovery/issues/1522) · subtasks [#1531](https://github.com/Pick-Your-AI/universal-asset-discovery/issues/1531) (`ST01`), [#1532](https://github.com/Pick-Your-AI/universal-asset-discovery/issues/1532) (`ST02`)
-- **Parent:** [UAD-E20-WP19 (#1517)](https://github.com/Pick-Your-AI/universal-asset-discovery/issues/1517)
+- **Issue:** [UAD-E20-WP19-T01 (#1522)](https://github.com/Pick-Your-AI/pick-your-ai-asset-discovery/issues/1522) · subtasks [#1531](https://github.com/Pick-Your-AI/pick-your-ai-asset-discovery/issues/1531) (`ST01`), [#1532](https://github.com/Pick-Your-AI/pick-your-ai-asset-discovery/issues/1532) (`ST02`)
+- **Parent:** [UAD-E20-WP19 (#1517)](https://github.com/Pick-Your-AI/pick-your-ai-asset-discovery/issues/1517)
 - **Owner:** `RELEASE_MANAGER`
 - **Decision ID:** `e20-wp19-synthetic-roadmap-001`
 - **Overall decision:** `synthetic_roadmap_verified_no_operational_approval`

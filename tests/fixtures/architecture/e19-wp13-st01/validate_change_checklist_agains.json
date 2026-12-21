@@ -17,7 +17,7 @@
   "pinned_inputs": [
     {
       "path": "CONTRIBUTING.md",
-      "sha256": "sha256:c2ca8a00fe966fdc517f58640f5884867fafe572790eac1ad875539c2230d0f4"
+      "sha256": "sha256:bab036163423281b7200e066c48fe8f64745cb9fd84f16d3426dee08c82743d1"
     },
     {
       "path": "tests/fixtures/docs/e19-wp13-t01/contribution-workflow.json",
@@ -107,7 +107,7 @@
             "pinned_inputs": [
               {
                 "path": "CONTRIBUTING.md",
-                "sha256": "sha256:c2ca8a00fe966fdc517f58640f5884867fafe572790eac1ad875539c2230d0f4"
+                "sha256": "sha256:bab036163423281b7200e066c48fe8f64745cb9fd84f16d3426dee08c82743d1"
               },
               {
                 "path": "schemas/observations/v1.json",
@@ -224,7 +224,7 @@
             "pinned_inputs": [
               {
                 "path": "CONTRIBUTING.md",
-                "sha256": "sha256:c2ca8a00fe966fdc517f58640f5884867fafe572790eac1ad875539c2230d0f4"
+                "sha256": "sha256:bab036163423281b7200e066c48fe8f64745cb9fd84f16d3426dee08c82743d1"
               }
             ],
             "rights": "cleared",

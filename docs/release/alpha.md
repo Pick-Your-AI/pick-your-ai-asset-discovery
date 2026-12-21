@@ -49,7 +49,7 @@ Every row in [receipt.json](../../tests/fixtures/release/e20-wp04/receipt.json) 
 | Pinned Input Path | SHA-256 Digest |
 | --- | --- |
 | [docs/architecture/three-collections.md](../architecture/three-collections.md) | `sha256:384c479961941709c692fffdb858b4394788a87c440ce097c9b04bdd3eebabd6` |
-| [docs/adrs/0003-open-decisions.md](../adrs/0003-open-decisions.md) | `sha256:376c551655a33ed771b5c23a52d1141b9b4539abe6ba465ed94795d16d953bbb` |
+| [docs/adrs/0003-open-decisions.md](../adrs/0003-open-decisions.md) | `sha256:d79e7aa9e5289c2a8d23b825cae1155b7f2d27f20dc2dc37be22177d968d5beb` |
 | [docs/quality/strategy.md](../quality/strategy.md) | `sha256:f4c434c540277cff89c563a13b9742772bade2d5316f93cc34dc493ac78aa9d6` |
 | [docs/release/phase-one.md](phase-one.md) | `sha256:5f7217ab99fcb1840f1acf422fffebed928d3f8bfe70a57538c5aa78aa53e479` |
 | [docs/release/phase-two.md](phase-two.md) | `sha256:3db03f2b268245eafdd9eed3fcf974f545abfd8014c2a5806ee2d1cb92650a41` |
