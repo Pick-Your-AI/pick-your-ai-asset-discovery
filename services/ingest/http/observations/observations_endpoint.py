@@ -19,7 +19,8 @@ Order of work for POST /v1/observations:batch, stopping at the first failure:
      whole batch is refused: no mixed tenants, no foreign devices)
   7. per-record validation (#251), passive-only keys, values the store
      cannot hold (NUL characters, lone surrogates, NaN or Infinity),
-     and the ingested_at bounds of the user_data store -> per-record status
+     and (for records that would be stored) the ingested_at bounds of
+     the user_data store -> per-record status
   8. one durable transaction for all accepted records; the receipt is
      returned only after it commits
 Steps 1-6 refuse the whole batch and write nothing.
@@ -250,8 +251,6 @@ class ObservationsEndpoint:
                                                                   record.get("normalized_value")]))
             if found:
                 errors = errors + [f"passive_only: workload keys {sorted(found)}"]
-            if not errors and not _ingested_at_in_bounds(record["ingested_at"], now):
-                errors = ["ingested_at_out_of_bounds"]
             if errors:
                 statuses[index] = self._status(index, "rejected", None, record.get("observation_id"), errors)
                 continue
@@ -262,6 +261,11 @@ class ObservationsEndpoint:
             oid = stable_observation_id(key)
             previous = seen.get(key, stored.get(key))
             if previous is None:
+                if not _ingested_at_in_bounds(record["ingested_at"], now):
+                    statuses[index] = self._status(
+                        index, "rejected", None, record["observation_id"], ["ingested_at_out_of_bounds"]
+                    )
+                    continue
                 seen[key] = digest
                 rows.append((oid, principal.tenant_id, principal.device_id, principal.collector_type, key, digest,
                              record["observation_id"], batch_id, json.dumps(record, sort_keys=True), received_at))

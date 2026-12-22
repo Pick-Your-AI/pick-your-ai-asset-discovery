@@ -120,6 +120,14 @@ def test_ingested_at_outside_store_bounds_is_rejected_per_record(tmp_path):
         assert statuses[2]["errors"] == statuses[3]["errors"] == ["ingested_at_out_of_bounds"]
         assert statuses[2]["observation_id"] is None
         assert e.sink.count() == 2
+    # Retrying an already-stored record with a future ingested_at (> now + 5 min) still returns duplicate.
+    stored_oid = r.body["records"][0]["observation_id"]
+    retry_future = post(e, body([record(1, observation_id="00000000-0000-4000-9000-0000000000fe",
+                                        ingested_at="2026-06-01T12:10:00Z")]))
+    assert retry_future.status == 202
+    assert retry_future.body["records"][0]["status"] == "duplicate"
+    assert retry_future.body["records"][0]["observation_id"] == stored_oid
+    assert e.sink.count() == 2
 
 
 # --- duplicate retry -----------------------------------------------------------------
