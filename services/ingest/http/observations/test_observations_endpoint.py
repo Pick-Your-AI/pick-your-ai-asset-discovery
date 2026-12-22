@@ -99,6 +99,37 @@ def test_receipt_and_per_record_status_with_stable_ids(tmp_path):
                       (records[1]["observation_id"], TENANT, DEVICE, "boinc", record(2)["observation_id"])]
 
 
+def test_ingested_at_outside_store_bounds_is_rejected_per_record(tmp_path):
+    e = endpoint(tmp_path)
+    # Stand-in for the user_data trigger uad_inv_check_ingested_at (migration 0012):
+    # one row outside the bounds would abort the whole batch transaction.
+    e.sink.db.execute("CREATE TRIGGER ingested_at_bounds BEFORE INSERT ON accepted_observations "
+                      "WHEN json_extract(NEW.envelope_json, '$.ingested_at') > '2026-06-01T12:05:00Z' "
+                      "OR json_extract(NEW.envelope_json, '$.ingested_at') < '2020-01-01T00:00:00Z' "
+                      "BEGIN SELECT RAISE(ABORT, 'ingested_at out of bounds'); END")
+    at_limit = record(2, ingested_at="2026-06-01T12:05:00Z")             # NOW + 5 minutes: allowed
+    ahead = record(3, ingested_at="2026-06-01T12:10:00Z")                # collector clock 10 minutes fast
+    too_old = record(4, observed_at="2019-12-31T23:00:00Z", ingested_at="2019-12-31T23:59:59Z")
+    for attempt in range(2):                                            # the retry gets the same answer
+        r = post(e, body([record(1), at_limit, ahead, too_old]))
+        assert r.status == 202
+        statuses = r.body["records"]
+        assert [x["status"] for x in statuses] == (
+            ["accepted", "accepted", "rejected", "rejected"] if attempt == 0
+            else ["duplicate", "duplicate", "rejected", "rejected"])
+        assert statuses[2]["errors"] == statuses[3]["errors"] == ["ingested_at_out_of_bounds"]
+        assert statuses[2]["observation_id"] is None
+        assert e.sink.count() == 2
+    # Retrying an already-stored record with a future ingested_at (> now + 5 min) still returns duplicate.
+    stored_oid = r.body["records"][0]["observation_id"]
+    retry_future = post(e, body([record(1, observation_id="00000000-0000-4000-9000-0000000000fe",
+                                        ingested_at="2026-06-01T12:10:00Z")]))
+    assert retry_future.status == 202
+    assert retry_future.body["records"][0]["status"] == "duplicate"
+    assert retry_future.body["records"][0]["observation_id"] == stored_oid
+    assert e.sink.count() == 2
+
+
 # --- duplicate retry -----------------------------------------------------------------
 def test_duplicate_retry_returns_the_same_observation_ids_and_writes_nothing(tmp_path):
     e = endpoint(tmp_path)

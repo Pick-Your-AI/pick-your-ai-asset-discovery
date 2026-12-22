@@ -40,10 +40,14 @@ The batch and record limits are provisional, not measured. The WSGI adapter read
 | 4 | batch is JSON with exactly the three keys, a UUID `batch_id`, a supported `batch_version` | 400 `malformed_batch`, `unsupported_batch_version` | none |
 | 5 | record count bound | 413, 400 | none |
 | 6 | every record's `tenant_id` and `device_id` equal the principal's | 403 `mixed_tenant`, `device_mismatch`: **the whole batch** | none |
-| 7 | each record: #251 `validate`, plus no #856 control keys at any depth of `raw_value` or `normalized_value`, plus no value that PostgreSQL text or jsonb cannot store (`\u0000`, a lone surrogate, `NaN`, `Infinity`) | that record is `rejected` with its error codes (`unstorable_value` for the last rule) | none |
+| 7 | each record: #251 `validate`, plus no #856 control keys at any depth of `raw_value` or `normalized_value`, plus no value that PostgreSQL text or jsonb cannot store (`\u0000`, a lone surrogate, `NaN`, `Infinity`), plus (for records that would be stored, not retries or conflicts of already-stored records) collector-supplied `ingested_at` inside `[2020-01-01, endpoint_now + 5 minutes]` checked against the endpoint's clock (mirroring migration 0012 trigger `uad_inv_check_ingested_at`, which checks `[2020-01-01, db_now() + 5 minutes]`) | that record is `rejected` with its error codes (`unstorable_value` or `ingested_at_out_of_bounds` for the store-bound rules) | none |
 | 8 | accepted records written in **one transaction** | the request fails; nothing is kept, and no receipt is returned | all accepted records, or none |
 
 Steps 1 to 6 refuse the whole batch before any durable side effect. A receipt is returned only after step 8 commits.
+
+**Authoritative time and clock skew (API vs. DB):** Step 7 evaluates `ingested_at` against the API endpoint's clock (`self.clock()`), whereas step 8's PostgreSQL trigger (`uad_inv_check_ingested_at` in `0012_expand_invariants.sql`) evaluates `NEW.ingested_at` against the database server's `now()`. Because ordinary clock differences between the API host and the database host mean those two checks are not identical, step 7 catches obviously out-of-window collector timestamps per record, but a record near the upper bound (`(db_now() + 5 minutes, endpoint_now + 5 minutes]`) can pass step 7 and still be refused by the database trigger in step 8, rolling back that batch transaction. An `ingested_at_out_of_bounds` rejection is also evaluated against the current request clock rather than persisted, so a later retry after clock skew resolves can be accepted.
+
+**`ingested_at` vs. `receipt.received_at`:** In the v2 observation envelope write contract (`schemas/observations/observation-envelope/envelope.schema.json`, referencing `schemas/observations/v1.json`, #251), `ingested_at` is a **collector-supplied** timestamp stored verbatim in `user_data.raw_envelopes` (`PgObservationSink.persist` falls back to `received_at` only when `ingested_at` is omitted), whereas `receipt.received_at` (set from `self.clock()`) records when the ingest service received the batch. By contrast, downstream history and lineage docs (`docs/data-model/lineage.md`, `docs/data-model/historical-observation-model/`) model `ingested_at` as platform transaction time ("when the platform recorded/knew of the observation"); assigning `ingested_at` server-side at receipt or persistence rather than trusting the collector timestamp remains an open protocol/writer boundary item outside this slice.
 
 ## 4. Tenant and device context
 
@@ -100,6 +104,7 @@ The endpoint accepts observations only. Records whose `raw_value` or `normalized
 | Malformed envelope | 3, 7 | `test_malformed_envelopes_are_rejected_per_record`, `test_malformed_batch_is_refused_whole` |
 | Tenant-derived context | 4 | `test_tenant_comes_from_the_credential_not_the_body`, `test_credential_refusals_write_nothing` |
 | All or nothing per batch | 3, 6 | `test_failed_write_returns_no_receipt_and_keeps_nothing` |
+| Record outside endpoint `ingested_at` bounds is rejected per record (subject to API/DB clock skew) | 3 | `test_ingested_at_outside_store_bounds_is_rejected_per_record` |
 
 ## 9. Open items
 
