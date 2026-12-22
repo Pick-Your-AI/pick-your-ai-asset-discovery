@@ -12,7 +12,7 @@ Each of these work packages has the acceptance criterion "The linked execution i
 ## 2. Decision
 
 1. **F0 is an offline contract pass only:** Tier `F0` (`F0-synthetic-offline`, `evidence_grade: "offline-synthetic"`, `actual_environment: "offline"`) is recorded as an offline contract pass on file. It supports only the claims that the tier table allows: schema validity, normalization, confidence math, and refusal logic. It does not verify a platform, does not complete `UAD-E11-WP23` through `UAD-E11-WP29`, and does not meet any `PLAT-*` gate.
-2. **Applicable release gates:** The applicable release gate for each platform is the `PLAT-*` row of the gate matrix in `docs/quality/define-fixture-grades-verify-acc.md` section 3 and `docs/planning/e01/release.md` section 5 (listed per work package in section 3 below). This record does not change either file.
+2. **Applicable release gates:** The applicable release gate for each platform is the `PLAT-*` row of the gate matrix in `docs/quality/define-fixture-grades-verify-acc.md` section 3 and `docs/quality/strategy.md` section 4 (listed per work package in section 3 below). This record does not change either file.
 3. **Work packages stay open:** `UAD-E11-WP23` through `UAD-E11-WP29` remain open where their acceptance criteria call for platform evidence until the named owner records the applicable `F2` (emulator) or `F3` (approved native host) receipt. Terminal closure remains owner-only per `docs/planning/e00/workflows.md`.
 4. **Platform matrix and dispositions preserved:** `project/platform-matrix.yaml` remains unverified (`status: "not-yet-verified"`, `evidence: null`) for every platform row below, and existing `PLAT-LINUX` (`block-release`) and `PLAT-WINDOWS`, `PLAT-MACOS`, and `PLAT-BSD-NET-IOT-VIRT` (`quarantine-unverified`) failure dispositions remain in force until `F2`/`F3` receipts exist. This record does not change `project/platform-matrix.yaml`.
 
@@ -28,7 +28,7 @@ Each of these work packages has the acceptance criterion "The linked execution i
 | UAD-E11-WP28 (#831) | `Hypervisors` | on file | `PLAT-BSD-NET-IOT-VIRT`: `F2`, `quarantine-unverified` | not verified |
 | UAD-E11-WP29 (#832) | `Cloud-hosted infrastructure` | on file | `PLAT-BSD-NET-IOT-VIRT`: `F2`, `quarantine-unverified` | not verified |
 
-"F0 offline contract pass" means the offline contract test file for the work package passes and `python3 -B scripts/validation/validate_artifacts.py` exits 0. The command for each work package is in section 4 of its `docs/work-packages/UAD-E11-WP2N.md` file and in the verification section of its `docs/platform-support/` spec.
+"F0 offline contract pass" means the offline contract test file for the work package passes and `python3 -B scripts/validation/validate_artifacts.py` exits 0. The command for each work package is in the Offline Verification section of its `docs/platform-support/` spec (section 6, or section 7 for virtual machines), and its contract test file is linked in the header of its `docs/work-packages/UAD-E11-WP2N.md` file.
 
 ## 4. What stays open
 
