@@ -299,3 +299,113 @@ def test_endpoint_rejects_overlong_content_length_as_batch_too_large(runtime, he
     )
     assert res.status == 413
     assert res.body["error"]["code"] == "batch_too_large"
+
+
+# 4. Duplicate Content-Length, Transfer-Encoding, bool timeout, correlation ID sanitization
+
+
+@pytest.mark.parametrize(
+    "header_lines",
+    [
+        [("Content-Length", "{n}"), ("Content-Length", "abc")],
+        [("Content-Length", "abc"), ("Content-Length", "{n}")],
+        [("Content-Length", "{n}"), ("content-length", "99999999")],
+        [("CONTENT-LENGTH", "99999999"), ("Content-Length", "{n}")],
+        [("Content-Length", "{n}"), ("Content-Length", "{n_plus}")],
+        [("Content-Length", "{n}"), ("Content-Length", "{n}")],
+        [("Content-Length", ""), ("Content-Length", "{n}")],
+        [("Content-Length", "{n}"), ("Content-Length", "")],
+        [("Content-Length", "")],
+    ],
+)
+def test_duplicate_or_empty_content_length_rejected_on_observations_and_private_routes(
+    runtime, header_lines: list[tuple[str, str]]
+) -> None:
+    app = _fresh_app(runtime)
+    sink = http_server.InMemoryObservationSink()
+    app.observations_endpoint.sink = sink
+    obs = _observation()
+    batch_body = json.dumps(
+        {"batch_version": "1.0.0", "batch_id": str(uuid.uuid4()), "observations": [obs]}
+    ).encode("utf-8")
+    private_body = b'{"purpose":"passive_discovery"}'
+
+    server = _Server(app)
+    try:
+        for path, token, body in (
+            (obs_http.ROUTE, runtime["collector"], batch_body),
+            (CONSENTS, runtime["user"], private_body),
+        ):
+            n = len(body)
+            rendered = "".join(
+                f"{name}: {val.format(n=n, n_plus=n + 10)}\r\n" for name, val in header_lines
+            )
+            raw_req = (
+                f"POST {path} HTTP/1.1\r\n"
+                f"Host: x\r\n"
+                f"X-Request-Id: {REQ_ID}\r\n"
+                f"Authorization: Bearer {token}\r\n"
+                f"Content-Type: application/json\r\n"
+                f"{rendered}\r\n"
+            ).encode("utf-8") + body
+            reply = server.raw(raw_req)
+            status, resp_body = _status_and_body(reply)
+            assert status == 400
+            doc = json.loads(resp_body)
+            assert doc["code"] == "UAD_REQ_INVALID_FORMAT"
+            assert doc["request_id"] == REQ_ID
+    finally:
+        server.close()
+    assert sink.count() == 0
+
+
+@pytest.mark.parametrize("with_cl", [False, True])
+def test_transfer_encoding_rejected_400_and_closes_connection(runtime, with_cl: bool) -> None:
+    app = _fresh_app(runtime)
+    sink = http_server.InMemoryObservationSink()
+    app.observations_endpoint.sink = sink
+    obs = _observation()
+    payload = json.dumps(
+        {"batch_version": "1.0.0", "batch_id": str(uuid.uuid4()), "observations": [obs]}
+    ).encode("utf-8")
+    chunked = f"{len(payload):x}\r\n".encode("ascii") + payload + b"\r\n0\r\n\r\n"
+    cl_header = f"Content-Length: {len(chunked)}\r\n" if with_cl else ""
+
+    server = _Server(app)
+    try:
+        raw_req = (
+            f"POST {obs_http.ROUTE} HTTP/1.1\r\n"
+            f"Host: x\r\n"
+            f"X-Request-Id: {REQ_ID}\r\n"
+            f"Authorization: Bearer {runtime['collector']}\r\n"
+            f"Content-Type: application/json\r\n"
+            f"{cl_header}"
+            f"Transfer-Encoding: chunked\r\n\r\n"
+        ).encode("utf-8") + chunked
+        reply = server.raw(raw_req)
+    finally:
+        server.close()
+    status, resp_body = _status_and_body(reply)
+    assert status == 400
+    assert json.loads(resp_body)["code"] == "UAD_REQ_INVALID_FORMAT"
+    assert sink.count() == 0
+
+
+def test_serve_api_rejects_bool_request_timeout(runtime) -> None:
+    for val in (True, False):
+        with pytest.raises(ValueError):
+            serve_api(runtime["app"], request_timeout=val)  # type: ignore[arg-type]
+
+
+def test_invalid_framing_drops_invalid_correlation_id_and_preserves_valid(runtime) -> None:
+    bad = runtime["app"].invalid_framing(
+        {"X-Request-Id": REQ_ID, "X-Correlation-Id": "bad correlation id with spaces!"}
+    )
+    assert bad.status == 400
+    assert "X-Correlation-Id" not in bad.headers
+
+    good = runtime["app"].invalid_framing(
+        {"X-Request-Id": REQ_ID, "X-Correlation-Id": "corr-abc-123"}
+    )
+    assert good.status == 400
+    assert good.headers["X-Correlation-Id"] == "corr-abc-123"

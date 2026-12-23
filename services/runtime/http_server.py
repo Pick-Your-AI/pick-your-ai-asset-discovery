@@ -395,8 +395,14 @@ class ApiRuntimeApp:
 
     def invalid_framing(self, headers: Mapping[str, str] | None) -> HttpResponse:
         """400 for a request whose HTTP framing cannot be read (for example a bad Content-Length)."""
-        norm_headers = _normalize_headers(headers)
+        norm_headers = dict(_normalize_headers(headers))
         req_id = self._safe_request_id_or_fallback(norm_headers)
+        corr = norm_headers.get("x-correlation-id")
+        if corr is not None:
+            try:
+                validate_correlation_id(corr)
+            except ContractValidationError:
+                norm_headers.pop("x-correlation-id", None)
         return self._problem(req_id, "UAD_REQ_INVALID_FORMAT", norm_headers=norm_headers)
 
     def _safe_request_id_or_fallback(self, norm_headers: Mapping[str, str]) -> str:
@@ -1030,18 +1036,32 @@ class ApiHttpHandler(BaseHTTPRequestHandler):
 
     def _handle(self, method: str) -> None:
         raw_headers = dict(self.headers.items())
-        declared = (self.headers.get("Content-Length", "0") or "0").strip()
-        try:
-            length = int(declared) if declared.isascii() and declared.isdigit() else -1
-        except ValueError:  # more digits than int() accepts
+        if self.headers.get_all("Transfer-Encoding"):
+            self.close_connection = True
+            self._send(self.app.invalid_framing(raw_headers))
+            return
+        cl_values = self.headers.get_all("Content-Length") or []
+        if not cl_values:
+            declared = "0"
+            length = 0
+        elif len(cl_values) > 1:
+            declared = ""
             length = -1
+        else:
+            declared = (cl_values[0] or "").strip()
+            try:
+                length = int(declared) if declared.isascii() and declared.isdigit() else -1
+            except ValueError:  # more digits than int() accepts
+                length = -1
         if length < 0:
             self.close_connection = True
             self._send(self.app.invalid_framing(raw_headers))
             return
         for key in list(raw_headers):
             if key.lower() == "content-length":
-                raw_headers[key] = declared
+                del raw_headers[key]
+        if cl_values:
+            raw_headers["Content-Length"] = declared
         body = self.rfile.read(min(length, _MIN_JSON_LIMIT_BYTES + 1)) if length > 0 else b""
         resp = self.app.dispatch(
             method, self.path, raw_headers, body
@@ -1087,7 +1107,7 @@ def serve_api(
     """
     if request_timeout is None:
         request_timeout = _request_timeout_from_env()
-    elif not math.isfinite(request_timeout) or request_timeout <= 0:
+    elif isinstance(request_timeout, bool) or not math.isfinite(request_timeout) or request_timeout <= 0:
         raise ValueError("request_timeout must be a positive number of seconds")
 
     class _BoundApiHandler(ApiHttpHandler):
