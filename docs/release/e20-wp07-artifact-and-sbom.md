@@ -9,7 +9,7 @@
 
 ## 1. Why this note exists
 
-The receipt used an all-zero placeholder checksum, and `sbom_ref` pointed to a notices file (`third-party/notices/upstream-review.md`), not an SBOM. This note records what replaced them. It extends [automation.md](automation.md) section 4. Where automation.md calls the receipt checksum a "synthetic placeholder", read this note: the checksum is now the real SHA-256 of the synthetic bundle below. (automation.md is not edited here because nine other files pin its SHA-256, and open draft PR #2489 edits some of them.)
+The receipt previously used an all-zero placeholder checksum, and `sbom_ref` pointed to a notices file (`third-party/notices/upstream-review.md`), not an SBOM. This note records what replaced them and extends [automation.md](automation.md) section 4 (dry run `e20-wp07-synthetic-dry-run-001`): the checksum is the deterministic SHA-256 of the synthetic bundle below.
 
 ## 2. The artifact
 
@@ -61,4 +61,4 @@ The script uses only the Python standard library, with no network and no subproc
 
 - [gap] The real release artifact, its checksum and its SBOM cannot be known until ADR 0003 selects the runtime. The compiled runtime binary SBOM stays `not_run`.
 - The approvals in the receipt are role labels scoped to the synthetic dry run. They are not human sign-offs and grant no operational approval.
-- The receipt `provenance_ref` anchor (`automation.md#e20-wp07-synthetic-dry-run-001`) has no matching heading in automation.md. This was true before this change and is not fixed here.
+- The receipt `provenance_ref` anchor (`automation.md#e20-wp07-synthetic-dry-run-001`) resolves to `<a id="e20-wp07-synthetic-dry-run-001"></a>` in [automation.md](automation.md) section 4.

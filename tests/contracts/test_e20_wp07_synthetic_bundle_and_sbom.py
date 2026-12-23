@@ -143,6 +143,13 @@ def test_builder_check_mode_passes_on_committed_sbom(capsys: pytest.CaptureFixtu
     assert capsys.readouterr().out.strip() == RECEIPT["artifact"]["checksum"]
 
 
+def test_provenance_ref_anchor_resolves_in_automation_runbook() -> None:
+    path_str, _, anchor = RECEIPT["artifact"]["provenance_ref"].partition("#")
+    assert anchor == RECEIPT["dry_run_id"]
+    runbook_text = (ROOT / path_str).read_text(encoding="utf-8")
+    assert f'<a id="{anchor}"></a>' in runbook_text
+
+
 def test_builder_imports_stdlib_only() -> None:
     import ast
 

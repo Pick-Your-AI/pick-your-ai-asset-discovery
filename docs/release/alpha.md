@@ -54,7 +54,7 @@ Every row in [receipt.json](../../tests/fixtures/release/e20-wp04/receipt.json) 
 | [docs/release/phase-one.md](phase-one.md) | `sha256:5f7217ab99fcb1840f1acf422fffebed928d3f8bfe70a57538c5aa78aa53e479` |
 | [docs/release/phase-two.md](phase-two.md) | `sha256:3db03f2b268245eafdd9eed3fcf974f545abfd8014c2a5806ee2d1cb92650a41` |
 | [docs/release/phase-three.md](phase-three.md) | `sha256:22e3b1a0c54fd495cdb970eb9e560aaf5ef33c2bde29fa02459c4102d3aa4ed3` |
-| [docs/release/automation.md](automation.md) | `sha256:f8579f885a54b2cefcd28da17b824430857c0c742286926cb39e17736ac0082f` |
+| [docs/release/automation.md](automation.md) | `sha256:ea17292f2f76e5516c1c2a2c5495e44c0089772e6911dcbc3c50bc034e0ac599` |
 | [tests/fixtures/release/e20-wp03/receipt.json](../../tests/fixtures/release/e20-wp03/receipt.json) | `sha256:e8c730d572bc983f0ddc655791d67b45daf98c281a7121a9008f691fa893d52c` |
 | [project/platform-matrix.yaml](../../project/platform-matrix.yaml) | `sha256:d5e86199e2d2234652c7e535f062c565ee944ead73a9c2b45bfb4e5e4061e4f8` |
 | [schemas/observations/v1.json](../../schemas/observations/v1.json) | `sha256:c7147eea501400f31445486aa0264b14b460fb93c7e19858c33b109c35a9c417` |

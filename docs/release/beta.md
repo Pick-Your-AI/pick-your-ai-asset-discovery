@@ -55,13 +55,13 @@ Every row in [receipt.json](../../tests/fixtures/release/e20-wp05/receipt.json) 
 | [docs/quality/strategy.md](../quality/strategy.md) | `sha256:f4c434c540277cff89c563a13b9742772bade2d5316f93cc34dc493ac78aa9d6` |
 | [docs/privacy/data-lifecycle.md](../privacy/data-lifecycle.md) | `sha256:4a0eda1091432017221237c6d360b4eaee7ef06a032c70c6d7ee311938597c4c` |
 | [docs/security/consent.md](../security/consent.md) | `sha256:3a836567028534e832c664696685b2a9c76f2825a0a90fea29f654275b1d0e58` |
-| [docs/release/alpha.md](alpha.md) | `sha256:85a9ba0912bd4e7a1921f5e8de8d5cfc434456615ee6eb2637101a6e27dfd31e` |
+| [docs/release/alpha.md](alpha.md) | `sha256:30d6d77e1c7fa13be5c500d274a9a42df5e3ce153f04a9c3c593f4da0cc4162e` |
 | [docs/release/phase-three.md](phase-three.md) | `sha256:22e3b1a0c54fd495cdb970eb9e560aaf5ef33c2bde29fa02459c4102d3aa4ed3` |
 | [docs/release/upgrade.md](upgrade.md) | `sha256:5158ab1801057936c79e855c8739ea40ecc0376fc29e8efb0cfaa467547813b5` |
 | [docs/release/rollback.md](rollback.md) | `sha256:96d9b522b7dfae8cffc63fa069196fd85255fa601c4aacc534315c8d3f3963d7` |
-| [docs/release/automation.md](automation.md) | `sha256:f8579f885a54b2cefcd28da17b824430857c0c742286926cb39e17736ac0082f` |
+| [docs/release/automation.md](automation.md) | `sha256:ea17292f2f76e5516c1c2a2c5495e44c0089772e6911dcbc3c50bc034e0ac599` |
 | [tests/fixtures/release/e20-wp03/receipt.json](../../tests/fixtures/release/e20-wp03/receipt.json) | `sha256:e8c730d572bc983f0ddc655791d67b45daf98c281a7121a9008f691fa893d52c` |
-| [tests/fixtures/release/e20-wp04/receipt.json](../../tests/fixtures/release/e20-wp04/receipt.json) | `sha256:84fb85370035e0549cba6cf883732b405f025de779c16a3d6dd6c3e422578623` |
+| [tests/fixtures/release/e20-wp04/receipt.json](../../tests/fixtures/release/e20-wp04/receipt.json) | `sha256:e29db13a024ba2e8f7fe524531a69ec3c71c464a0a0635e5295e7b4148aeae61` |
 | [project/platform-matrix.yaml](../../project/platform-matrix.yaml) | `sha256:d5e86199e2d2234652c7e535f062c565ee944ead73a9c2b45bfb4e5e4061e4f8` |
 | [schemas/observations/v1.json](../../schemas/observations/v1.json) | `sha256:c7147eea501400f31445486aa0264b14b460fb93c7e19858c33b109c35a9c417` |
 | [tests/fixtures/observations/dual-source.json](../../tests/fixtures/observations/dual-source.json) | `sha256:2c652692c4446eb7a79cf6760e07f4d3ab87e14adff575a43e92143ea48d4cf6` |
