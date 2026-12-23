@@ -1,5 +1,7 @@
 # Fixture-First Contribution Workflow (`UAD-E19-WP13-T01`)
 
+Every pull request into `main` needs approvals from two different reviewers other than the author.
+
 - **Work items:** [UAD-E19-WP13-T01 (#1422)](https://github.com/Pick-Your-AI/pick-your-ai-asset-discovery/issues/1422) · parent [UAD-E19-WP13 (#1400)](https://github.com/Pick-Your-AI/pick-your-ai-asset-discovery/issues/1400) · subtask [UAD-E19-WP13-T01-ST01 (#1443)](https://github.com/Pick-Your-AI/pick-your-ai-asset-discovery/issues/1443)
 - **Authoritative contracts & policies:** [AGENTS.md](AGENTS.md), [SECURITY.md](SECURITY.md), [Three independent collections](docs/architecture/three-collections.md), [ADR 0001 — PostgreSQL schemas and provenance](docs/adrs/0001-separate-collections.md), [ADR 0002 — Passive source contract](docs/adrs/0002-passive-source-contract.md), [ADR 0003 — Open decisions](docs/adrs/0003-open-decisions.md), [Quality strategy](docs/quality/strategy.md), [Upstream attribution](docs/security/attribution.md), [Release automation](docs/release/automation.md), [Delivery roadmap](docs/release/roadmap.md)
 - **Source-pinned synthetic fixture:** [`tests/fixtures/docs/e19-wp13-t01/contribution-workflow.json`](tests/fixtures/docs/e19-wp13-t01/contribution-workflow.json)
