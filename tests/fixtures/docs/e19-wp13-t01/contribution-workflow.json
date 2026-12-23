@@ -30,7 +30,7 @@
     },
     {
       "path": "docs/release/automation.md",
-      "sha256": "sha256:f8579f885a54b2cefcd28da17b824430857c0c742286926cb39e17736ac0082f"
+      "sha256": "sha256:ea17292f2f76e5516c1c2a2c5495e44c0089772e6911dcbc3c50bc034e0ac599"
     },
     {
       "path": ".github/workflows/validate.yml",

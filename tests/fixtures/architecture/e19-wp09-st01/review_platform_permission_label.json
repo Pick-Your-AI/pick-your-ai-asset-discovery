@@ -17,11 +17,11 @@
   "pinned_inputs": [
     {
       "path": "docs/platforms/support.md",
-      "sha256": "sha256:0c96cb465a85375fe8e08fb835314020a195193a403267aea340d6cdc6d7685e"
+      "sha256": "sha256:ad50f621294721be34af59cbd581339d820fdc5ac003a24dd6b5b665a5bcd64e"
     },
     {
       "path": "tests/fixtures/platform-support/e19-wp09/collector-capabilities-matrix.json",
-      "sha256": "sha256:12d2072bc14343939022323d95795830e5c7ce1042fe47a38cdd10777a862679"
+      "sha256": "sha256:93e66fa5a1f118f059585697b79b27c9679da693740984adde9b1f08f2e4264a"
     },
     {
       "path": "tests/contracts/e19_wp09_publish_tested_untested_collecto.py",

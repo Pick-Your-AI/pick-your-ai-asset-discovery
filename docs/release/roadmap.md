@@ -56,7 +56,7 @@ Each milestone in `tests/fixtures/release/e20-wp19/receipt.json` records `accept
 | `docs/requirements/acceptance.md` | `sha256:fe302c6c55828bbe09949beacf6bb0c0c9c4d3bd62743b118c19df0b2198a857` |
 | `docs/release/phase-one.md` | `sha256:5f7217ab99fcb1840f1acf422fffebed928d3f8bfe70a57538c5aa78aa53e479` |
 | `docs/release/phase-two.md` | `sha256:3db03f2b268245eafdd9eed3fcf974f545abfd8014c2a5806ee2d1cb92650a41` |
-| `docs/release/automation.md` | `sha256:f8579f885a54b2cefcd28da17b824430857c0c742286926cb39e17736ac0082f` |
+| `docs/release/automation.md` | `sha256:ea17292f2f76e5516c1c2a2c5495e44c0089772e6911dcbc3c50bc034e0ac599` |
 | `docs/release/platform-expansion.md` | `sha256:4de7c2709559fcb03e5f48682b77d4975acf1c537779bba4cd10d38b4d2b913f` |
 | `docs/quality/strategy.md` | `sha256:f4c434c540277cff89c563a13b9742772bade2d5316f93cc34dc493ac78aa9d6` |
 | `project/platform-matrix.yaml` | `sha256:d5e86199e2d2234652c7e535f062c565ee944ead73a9c2b45bfb4e5e4061e4f8` |

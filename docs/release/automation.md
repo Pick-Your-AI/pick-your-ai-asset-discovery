@@ -37,8 +37,10 @@ Every check in a promotion receipt uses one of four explicit dispositions — pa
 
 Fail-closed refusals: missing or mismatched input digest (`digest_mismatch`), unverified or unverifiable artifact (`unverified_artifact`, `artifact_digest_mismatch`), missing approvals (`missing_approval:*`), `not_run` checks, undocumented `not_supported` — each blocks the stage with no mutation of live release state.
 
+<a id="e20-wp07-synthetic-dry-run-001"></a>
+
 ## 4. Non-covered cases in this synthetic dry run
 
 - Production cluster deployment (deferred until M6).
 - Live device enrollment or BYOD cohorts (deferred per `1A`/`2A`).
-- Compiled runtime binary SBOM — the receipt's artifact checksum is a synthetic placeholder (`not_run` pending the ADR 0003 runtime/SDK selection); the gate therefore refuses `prod` promotion until a real, verifiable build exists.
+- Compiled runtime binary SBOM (`not_run` pending the ADR 0003 runtime/SDK selection) — the receipt records the deterministic SHA-256 checksum (`sha256:3c68fec779f9e8f7b20231d7cfe7dc85d5b4581a0f48f8882ac86ca6434b3620`) and SPDX 2.3 SBOM ([tests/fixtures/release/e20-wp07/sbom.spdx.json](../../tests/fixtures/release/e20-wp07/sbom.spdx.json)) of the synthetic USTAR bundle (`uad-alpha-synthetic-bundle-0.1.0`, documented in [e20-wp07-artifact-and-sbom.md](e20-wp07-artifact-and-sbom.md)); the gate therefore refuses `prod` promotion (`unverified_artifact`) unless verified build bytes exist.
