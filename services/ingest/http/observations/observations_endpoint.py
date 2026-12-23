@@ -58,6 +58,7 @@ ROUTE = "/v1/observations:batch"
 BATCH_VERSIONS = ("1.0.0",)
 MAX_BATCH_BYTES = 1_048_576   # provisional, not measured
 MAX_RECORDS = 500             # provisional, not measured
+MAX_JSON_DEPTH = 64           # provisional, not measured
 REQUIRED_SCOPE = "ingest:write"
 OBSERVATION_ID_NAMESPACE = uuid.UUID("0b5e7c2a-8d1f-4e63-9a47-e12020000854")
 BATCH_KEYS = {"batch_version", "batch_id", "observations"}
@@ -111,6 +112,23 @@ def _keys_at_any_depth(value):
     elif isinstance(value, list):
         for child in value:
             yield from _keys_at_any_depth(child)
+
+
+def exceeds_json_depth(value, limit=MAX_JSON_DEPTH):
+    """True if lists and objects nest deeper than limit. Iterative, so a deep value cannot exhaust the stack."""
+    stack = [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if isinstance(item, dict):
+            children = item.values()
+        elif isinstance(item, list):
+            children = item
+        else:
+            continue
+        if depth > limit:
+            return True
+        stack.extend((child, depth + 1) for child in children)
+    return False
 
 
 class SqliteObservationSink:
@@ -179,15 +197,24 @@ class ObservationsEndpoint:
 
         # 3. byte bound before parsing
         declared = headers.get("content-length")
-        if declared is not None and (not declared.isdigit() or int(declared) > self.max_batch_bytes):
-            return _error(413, "batch_too_large", f"limit is {self.max_batch_bytes} bytes")
+        if declared is not None:
+            normalized_length = declared.strip()
+            try:
+                too_large = (
+                    not (normalized_length.isascii() and normalized_length.isdigit())
+                    or int(normalized_length) > self.max_batch_bytes
+                )
+            except ValueError:  # more digits than int() accepts, so far over the limit
+                too_large = True
+            if too_large:
+                return _error(413, "batch_too_large", f"limit is {self.max_batch_bytes} bytes")
         if len(body) > self.max_batch_bytes:
             return _error(413, "batch_too_large", f"limit is {self.max_batch_bytes} bytes")
 
         # 4. structure and version
         try:
             batch = json.loads(body)
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
             return _error(400, "malformed_batch", "body is not JSON")
         if not isinstance(batch, dict) or set(batch) != BATCH_KEYS or not isinstance(batch["observations"], list):
             return _error(400, "malformed_batch", f"body must be an object with exactly {sorted(BATCH_KEYS)}")
@@ -219,6 +246,16 @@ class ObservationsEndpoint:
         for index, record in enumerate(records):
             if not isinstance(record, dict):
                 statuses[index] = self._status(index, "rejected", None, None, ["malformed_envelope"])
+                continue
+            if exceeds_json_depth(record):
+                obs_id = record.get("observation_id")
+                statuses[index] = self._status(
+                    index,
+                    "rejected",
+                    None,
+                    obs_id if isinstance(obs_id, str) else None,
+                    ["nesting_too_deep"],
+                )
                 continue
             if _has_unstorable_value(record):
                 obs_id = record.get("observation_id")

@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
+import os
 from pathlib import Path
 import secrets
 from typing import Any, Protocol
@@ -81,6 +82,8 @@ _TENANT_QUERY_KEYS = frozenset({"tenant_id", "tenant", "tenant_uuid"})
 _DEFAULT_LIMIT = 50
 _MAX_LIMIT = 200
 _MIN_JSON_LIMIT_BYTES = 1_048_576
+_REQUEST_TIMEOUT_ENV = "UAD_API_REQUEST_TIMEOUT_SECONDS"
+DEFAULT_REQUEST_TIMEOUT_SECONDS = 30.0
 
 
 @dataclass(frozen=True)
@@ -389,6 +392,18 @@ class ApiRuntimeApp:
         return self._handle_route_rule(
             upper_method, norm_path, query, norm_headers, body, req_id
         )
+
+    def invalid_framing(self, headers: Mapping[str, str] | None) -> HttpResponse:
+        """400 for a request whose HTTP framing cannot be read (for example a bad Content-Length)."""
+        norm_headers = dict(_normalize_headers(headers))
+        req_id = self._safe_request_id_or_fallback(norm_headers)
+        corr = norm_headers.get("x-correlation-id")
+        if corr is not None:
+            try:
+                validate_correlation_id(corr)
+            except ContractValidationError:
+                norm_headers.pop("x-correlation-id", None)
+        return self._problem(req_id, "UAD_REQ_INVALID_FORMAT", norm_headers=norm_headers)
 
     def _safe_request_id_or_fallback(self, norm_headers: Mapping[str, str]) -> str:
         raw = norm_headers.get("x-request-id")
@@ -886,14 +901,14 @@ class ApiRuntimeApp:
             if body:
                 try:
                     parsed = json.loads(body.decode("utf-8"))
-                except (UnicodeDecodeError, json.JSONDecodeError):
+                except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
                     return self._problem(
                         req_id,
                         "UAD_REQ_INVALID_FORMAT",
                         instance=norm_path,
                         norm_headers=norm_headers,
                     )
-                if not isinstance(parsed, dict):
+                if not isinstance(parsed, dict) or obs_http.exceeds_json_depth(parsed):
                     return self._problem(
                         req_id,
                         "UAD_REQ_INVALID_FORMAT",
@@ -994,9 +1009,15 @@ class ApiRuntimeApp:
 
 
 class ApiHttpHandler(BaseHTTPRequestHandler):
-    """Stdlib HTTP request handler delegating to ``ApiRuntimeApp``."""
+    """Stdlib HTTP request handler delegating to ``ApiRuntimeApp``.
+
+    ``timeout`` bounds each socket read and write. A client that stops sending
+    (for example after a short body) is disconnected instead of holding a
+    server thread forever.
+    """
 
     app: ApiRuntimeApp
+    timeout: float | None = DEFAULT_REQUEST_TIMEOUT_SECONDS
 
     def do_GET(self) -> None:
         self._handle("GET")
@@ -1014,11 +1035,40 @@ class ApiHttpHandler(BaseHTTPRequestHandler):
         self._handle("DELETE")
 
     def _handle(self, method: str) -> None:
-        length = int(self.headers.get("Content-Length", "0") or "0")
+        raw_headers = dict(self.headers.items())
+        if self.headers.get_all("Transfer-Encoding"):
+            self.close_connection = True
+            self._send(self.app.invalid_framing(raw_headers))
+            return
+        cl_values = self.headers.get_all("Content-Length") or []
+        if not cl_values:
+            declared = "0"
+            length = 0
+        elif len(cl_values) > 1:
+            declared = ""
+            length = -1
+        else:
+            declared = (cl_values[0] or "").strip()
+            try:
+                length = int(declared) if declared.isascii() and declared.isdigit() else -1
+            except ValueError:  # more digits than int() accepts
+                length = -1
+        if length < 0:
+            self.close_connection = True
+            self._send(self.app.invalid_framing(raw_headers))
+            return
+        for key in list(raw_headers):
+            if key.lower() == "content-length":
+                del raw_headers[key]
+        if cl_values:
+            raw_headers["Content-Length"] = declared
         body = self.rfile.read(min(length, _MIN_JSON_LIMIT_BYTES + 1)) if length > 0 else b""
         resp = self.app.dispatch(
-            method, self.path, dict(self.headers.items()), body
+            method, self.path, raw_headers, body
         )
+        self._send(resp)
+
+    def _send(self, resp: HttpResponse) -> None:
         self.send_response(resp.status)
         for key, value in resp.headers.items():
             self.send_header(key, value)
@@ -1029,13 +1079,40 @@ class ApiHttpHandler(BaseHTTPRequestHandler):
         return
 
 
+def _request_timeout_from_env() -> float:
+    raw = os.environ.get(_REQUEST_TIMEOUT_ENV, "").strip()
+    if not raw:
+        return DEFAULT_REQUEST_TIMEOUT_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"{_REQUEST_TIMEOUT_ENV} must be a number of seconds") from None
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError(f"{_REQUEST_TIMEOUT_ENV} must be a positive number of seconds")
+    return value
+
+
 def serve_api(
-    app: ApiRuntimeApp, host: str = "127.0.0.1", port: int = 0
+    app: ApiRuntimeApp,
+    host: str = "127.0.0.1",
+    port: int = 0,
+    *,
+    request_timeout: float | None = None,
 ) -> ThreadingHTTPServer:
-    """Create a ``ThreadingHTTPServer`` bound to ``app``."""
+    """Create a ``ThreadingHTTPServer`` bound to ``app``.
+
+    ``request_timeout`` is the socket timeout in seconds for each read and
+    write. When it is ``None``, ``UAD_API_REQUEST_TIMEOUT_SECONDS`` is used, or
+    ``DEFAULT_REQUEST_TIMEOUT_SECONDS`` when that is not set.
+    """
+    if request_timeout is None:
+        request_timeout = _request_timeout_from_env()
+    elif isinstance(request_timeout, bool) or not math.isfinite(request_timeout) or request_timeout <= 0:
+        raise ValueError("request_timeout must be a positive number of seconds")
 
     class _BoundApiHandler(ApiHttpHandler):
         pass
 
     _BoundApiHandler.app = app
+    _BoundApiHandler.timeout = request_timeout
     return ThreadingHTTPServer((host, port), _BoundApiHandler)

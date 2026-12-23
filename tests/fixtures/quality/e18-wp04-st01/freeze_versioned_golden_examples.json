@@ -31,7 +31,7 @@
       "sha256": "8b04ad094a892d01f2e89ac65454a7a04bf1251d5531105ac61a499102544a1c"
     },
     "services/ingest/http/observations/observations_endpoint.py": {
-      "sha256": "a756c2d92213e14302b73759062824bab0c24fed2a173097aa8163ccdaa99356"
+      "sha256": "e0c09a217dd7b0baef012188735023843a19b7228b715a0a023d002d7a80bb8f"
     },
     "services/ingest/normalize/canonical/canonical_normalizer.py": {
       "sha256": "3e8139c5f9e2fe6c3fb9f1e8fb88cb8eec955db2f3c242f60dad4648c8660b1a"
@@ -55,7 +55,7 @@
       "sha256": "5d1506f624242ef3acb27992538f1648c994ddab8f3ba4a62203fb9a84f228d6"
     },
     "tests/fixtures/observations/e18-wp04-envelope-goldens.json": {
-      "sha256": "674166ffa56133fc548b072ce6d5b03ed2dd4253fca9d1ab1b73cbc533a2cb14"
+      "sha256": "25c732b06605309491def0168296df96d8dbfbd61aa5f1b25a11d26b0b159e74"
     }
   },
   "auth": {
