@@ -84,7 +84,15 @@ These tables are now in the migration sequence, in `database/migrations/consolid
 - Durations compare in seconds, so the result does not depend on the session time zone and matches the engine.
 - Only `uad_retention_worker` can execute it.
 
-The snippet is not numbered yet. It applies after `0012`. It does not delete rows: a worker that deletes expired rows and writes tombstones and counts in one transaction is follow-up work.
+The snippet is not numbered yet. It applies after `0012`.
+
+### 6.2 Transactional deletion worker
+
+[`database/retention/policy/retention_worker.sql`](../../../database/retention/policy/retention_worker.sql), its rollback, and [`database/retention/policy/retention_worker.py`](../../../database/retention/policy/retention_worker.py) provide `user_data.retention_tombstone_id(tenant_id, record_id)`, `user_data.retention_sweep(tenant_id, at, run_id, dry_run)`, and `RetentionWorker`:
+
+- `retention_sweep` is `VOLATILE` and `SECURITY INVOKER` (`SET search_path = pg_catalog, pg_temp`), executed as `uad_retention_worker` under forced RLS (`uad.tenant_id`), and calls `user_data.retention_decide()` per row.
+- `uad_retention_worker` receives column-scoped `SELECT` (excluding `raw_value` and `normalized_value`) and `DELETE` only on `user_data.observations` and `user_data.raw_envelopes`, plus `(tenant_id, envelope_id)` reference checks on child tables (`device_variables`, `software_installations`, `observation_history`, `observation_history_monthly`). Tombstones and audit counts remain append-only.
+- When `dry_run` is `false`, `retention_sweep` deletes expired `observations` (`projected_history`) first, then unreferenced expired `raw_envelopes` (`raw_data`), inserts deterministic UUIDv5 rows into `retention_tombstones`, and inserts aggregate counts into `retention_audit_counts` inside one transaction. When `dry_run` is `true`, no rows are modified.
 
 ## 7. Acceptance traceability
 
@@ -100,11 +108,12 @@ The snippet is not numbered yet. It applies after `0012`. It does not delete row
 | Restore-time tombstones with hold precedence | 5 | `test_restore_removes_tombstoned_and_newly_expired_records_unless_held` |
 | SQL matches the engine; forced RLS; no payload columns | 6 | `test_sql_tables_force_rls_and_have_no_payload_columns`, `test_sql_enumerations_match_engine`, `test_sql_applies_rolls_back_and_reapplies_on_postgres` (live, needs `UAD_TEST_PG_CONTAINER`) |
 | SQL decision equals the engine for every record at every virtual-clock step (legal hold, consent grace, tenant expiry, TTL boundaries); fails closed under RLS; execute only for the worker | 6.1 | `test_retention_decide_matches_engine_on_postgres_16` in `database/retention/policy/test_retention_decision_sql.py` (live, needs `UAD_TEST_PG_DSN` or `UAD_TEST_PG_CONTAINER`); offline checks in `tests/contracts/uad/e14/retention/policy/test_e14_wp14_retention_decision_contract.py` |
+| Transactional worker invokes `retention_decide`, deletes expired projections/envelopes, and writes tombstones + audit counts in one transaction; dry-run changes nothing; least-privilege column grants | 6.2 | `test_retention_worker_deletes_and_records_atomically_on_postgres_16` in `database/retention/policy/test_retention_worker_sql.py` (live, needs `UAD_TEST_PG_DSN` or `UAD_TEST_PG_CONTAINER`); offline checks in `tests/contracts/uad/e14/retention/policy/test_e14_wp14_retention_worker_contract.py` |
 
 ## 8. Open items
 
 - Retention durations per tenant are not decided (ADR 0003).
 - Who places and releases legal holds, and how that is authorized, is not decided.
 - Subject deletion requests and deletion receipts belong to the lifecycle issues that own them.
-- Deleting expired rows in PostgreSQL is not done here. `retention_decide` gives the decision; the delete, tombstone and count writes still need one transactional worker.
+- Numbered migration registration for `retention_decision.sql` and `retention_worker.sql` after `0012` (kept separate while `0000..0012` are pinned).
 - Removing data from inside backup artifacts is out of scope. Backups expire by TTL, and restores are reconciled before promotion.
