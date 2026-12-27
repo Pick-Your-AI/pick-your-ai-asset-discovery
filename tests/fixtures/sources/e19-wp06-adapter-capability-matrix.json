@@ -50,7 +50,7 @@
     },
     {
       "path": "collectors/boinc/boinc-rpc-api-integration/boinc_rpc_client.py",
-      "sha256": "sha256:76f6b069e7cbf8db46c3816a51f6173b99d62ef1406cdec08bd39572bf81240e"
+      "sha256": "sha256:521dddedd2a706c859ae141c0dcc18cbd4f3b79563ff858c3414d8cdfd6de4cf"
     },
     {
       "path": "collectors/foldingathome/client.py",

@@ -42,7 +42,7 @@ Every capability claim and receipt comparison in this matrix is pinned to exact 
 | [`project/source-matrix.yaml`](../../project/source-matrix.yaml) | Source verification baseline (`not-yet-verified`) | `sha256:8406f0bae4f73cf2fe3facc32e636655381bcb9e5e8387cabf0f4898e2c3fd16` |
 | [`schemas/observations/v1.json`](../../schemas/observations/v1.json) | Observation envelope v1 schema | `sha256:c7147eea501400f31445486aa0264b14b460fb93c7e19858c33b109c35a9c417` |
 | [`tests/fixtures/observations/dual-source.json`](../../tests/fixtures/observations/dual-source.json) | Synthetic dual-source BOINC + FAH baseline fixture | `sha256:2c652692c4446eb7a79cf6760e07f4d3ab87e14adff575a43e92143ea48d4cf6` |
-| [`collectors/boinc/boinc-rpc-api-integration/boinc_rpc_client.py`](../../collectors/boinc/boinc-rpc-api-integration/boinc_rpc_client.py) | BOINC passive GUI RPC client (`2feb9796...`) | `sha256:76f6b069e7cbf8db46c3816a51f6173b99d62ef1406cdec08bd39572bf81240e` |
+| [`collectors/boinc/boinc-rpc-api-integration/boinc_rpc_client.py`](../../collectors/boinc/boinc-rpc-api-integration/boinc_rpc_client.py) | BOINC passive GUI RPC client (`2feb9796...`) | `sha256:521dddedd2a706c859ae141c0dcc18cbd4f3b79563ff858c3414d8cdfd6de4cf` |
 | [`collectors/foldingathome/client.py`](../../collectors/foldingathome/client.py) | FAH Bastet v8.5 WebSocket contract (`7c4363ae...`) | `sha256:d76500a4a3bce69f51c3fb8fcc71c44b33c7d8dc993ae91e088b7d738956ee52` |
 | [`collectors/fleet/assessment.py`](../../collectors/fleet/assessment.py) | Fleet `fleet-v4.62.0` + osquery `5.14.1` evaluator | `sha256:cdf0f23ee73d8374af27aaa163af936ef8a2340f189c5ee2ca1363d49e02025d` |
 | [`collectors/osquery/osquery-integration/osquery_adapter.py`](../../collectors/osquery/osquery-integration/osquery_adapter.py) | Recorded osquery `5.14.1` replay adapter | `sha256:b7d739f530cf612394b38412e5df7b1d89baa65ae3fd0eda900005fec75d445a` |
@@ -59,7 +59,7 @@ Every capability claim and receipt comparison in this matrix is pinned to exact 
 | [`tests/fixtures/release/e20-wp02/receipt.json`](../../tests/fixtures/release/e20-wp02/receipt.json) | Synthetic Phase 2 Fleet/osquery receipt (`observed_pass` + `not_run` + `not_supported`) | `sha256:569a7e416ad729ac4e0ad7e6234171b7c2c42c2d552e0f144e1ff15d191a3f73` |
 | [`tests/fixtures/release/e20-wp04/receipt.json`](../../tests/fixtures/release/e20-wp04/receipt.json) | Synthetic Restricted Alpha checklist receipt | `sha256:84fb85370035e0549cba6cf883732b405f025de779c16a3d6dd6c3e422578623` |
 | [`tests/fixtures/release/e20-wp05/receipt.json`](../../tests/fixtures/release/e20-wp05/receipt.json) | Synthetic Beta cohort checklist receipt | `sha256:149aa8eea9864198a9479d3ccdedd081f21d0aa7bcf899ac5942fd55c9929add` |
-| [`tests/fixtures/release/e20-wp16/receipt.json`](../../tests/fixtures/release/e20-wp16/receipt.json) | Synthetic collector compatibility maintenance receipt | `sha256:09d3c703b57ebd83140988a68742e7d1a8c65077a5ec4c15ab35c6740a5d1ff4` |
+| [`tests/fixtures/release/e20-wp16/receipt.json`](../../tests/fixtures/release/e20-wp16/receipt.json) | Synthetic collector compatibility maintenance receipt | `sha256:13a30f00177e80f26897590825bcff055ac314591ad468a4fa25bea6164e8082` |
 | [`tests/fixtures/release/e20-wp18/receipt.json`](../../tests/fixtures/release/e20-wp18/receipt.json) | Synthetic platform expansion intake template receipt | `sha256:5ff1f245fe4f1dca89dfc04c259d754297862fe4365c57c99b5c4ad6c42e6103` |
 <!-- END pinned-sources -->
 

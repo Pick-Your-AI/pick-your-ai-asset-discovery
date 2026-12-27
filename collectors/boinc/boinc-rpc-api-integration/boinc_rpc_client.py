@@ -66,6 +66,8 @@ MUTATING_RPCS = frozenset(
 )
 
 CLIENT_VERSION_RE = re.compile(r"^\d+\.\d+(\.\d+)?$")
+SAFE_RPC_PAYLOAD_RE = re.compile(r"\A[A-Za-z0-9._:-]*\Z")
+SAFE_AUTH_DIGEST_RE = re.compile(r"\A[A-Za-z0-9._:-]+\Z")
 
 #: Disposition -> HTTP-ish status for callers that need one.
 DISPOSITION_STATUS = {
@@ -168,6 +170,8 @@ class BoincRpcClient:
     # ---------------------------------------------------------------- guards
 
     def _ensure_policy(self, name: str) -> None:
+        if type(name) is not str:
+            raise RpcClientError("forbidden_runtime_action", "invalid_rpc_name")
         if name in MUTATING_RPCS:
             raise RpcClientError("forbidden_runtime_action", f"mutating_rpc:{name}")
         if name not in ALLOWED_RPC_OPS:
@@ -187,10 +191,17 @@ class BoincRpcClient:
     def rpc(self, name: str, payload: str = "") -> ParsedReply:
         """Send one allowlisted passive read and parse the framed reply."""
         self._ensure_policy(name)
+        if type(payload) is not str:
+            raise RpcClientError("forbidden_runtime_action", "invalid_rpc_payload")
         request = f"<{REQUEST_WRAPPER}><{name}/>{payload}</{REQUEST_WRAPPER}>{FRAME_DELIMITER}"
-        data = request.encode("utf-8")
+        try:
+            data = request.encode("utf-8")
+        except UnicodeEncodeError as error:
+            raise RpcClientError("forbidden_runtime_action", "invalid_rpc_payload") from error
         if len(data) > self._max_request_bytes:
             raise RpcClientError("forbidden_runtime_action", "request_over_bound")
+        if not SAFE_RPC_PAYLOAD_RE.fullmatch(payload):
+            raise RpcClientError("forbidden_runtime_action", "invalid_rpc_payload")
         self._connect_once()
         try:
             self._transport.send(data)
@@ -210,37 +221,49 @@ class BoincRpcClient:
 
     def authorize(self, hash_provider: AuthHashProvider) -> bool:
         """auth1/auth2 handshake; secrets are supplied by the caller only."""
+        auth1_frame = f"<{REQUEST_WRAPPER}><auth1/></{REQUEST_WRAPPER}>{FRAME_DELIMITER}".encode("utf-8")
+        if len(auth1_frame) > self._max_request_bytes:
+            raise RpcClientError("forbidden_runtime_action", "request_over_bound")
         self._connect_once()
         try:
-            self._transport.send(
-                f"<{REQUEST_WRAPPER}><auth1/></{REQUEST_WRAPPER}>{FRAME_DELIMITER}".encode("utf-8")
-            )
+            self._transport.send(auth1_frame)
             nonce_bytes = self._transport.recv_frame(
                 FRAME_DELIMITER.encode("utf-8"), self._max_reply_bytes, self._timeout
             )
         except TimeoutError as error:
             raise RpcClientError("timeout", "auth_timeout") from error
+        except RpcClientError:
+            raise
         except OSError as error:
             raise RpcClientError("daemon_offline", "auth_connect_failed") from error
+        if len(nonce_bytes) > self._max_reply_bytes:
+            raise RpcClientError("reply_too_large", "reply_over_max_bytes")
         nonce_reply = _parse_reply("auth1", nonce_bytes.decode("utf-8", errors="replace"))
         nonce = nonce_reply.fields.get("nonce", "")
         if not nonce:
             raise RpcClientError("permission_denied", "missing_auth_nonce")
         nonce_hash = hash_provider(nonce)
+        if type(nonce_hash) is not str or not SAFE_AUTH_DIGEST_RE.fullmatch(nonce_hash):
+            raise RpcClientError("forbidden_runtime_action", "invalid_auth_digest")
+        auth2_frame = (
+            f"<{REQUEST_WRAPPER}><auth2><nonce_hash>{nonce_hash}</nonce_hash></auth2>"
+            f"</{REQUEST_WRAPPER}>{FRAME_DELIMITER}"
+        ).encode("utf-8")
+        if len(auth2_frame) > self._max_request_bytes:
+            raise RpcClientError("forbidden_runtime_action", "request_over_bound")
         try:
-            self._transport.send(
-                (
-                    f"<{REQUEST_WRAPPER}><auth2><nonce_hash>{nonce_hash}</nonce_hash></auth2>"
-                    f"</{REQUEST_WRAPPER}>{FRAME_DELIMITER}"
-                ).encode("utf-8")
-            )
+            self._transport.send(auth2_frame)
             auth_bytes = self._transport.recv_frame(
                 FRAME_DELIMITER.encode("utf-8"), self._max_reply_bytes, self._timeout
             )
         except TimeoutError as error:
             raise RpcClientError("timeout", "auth_timeout") from error
+        except RpcClientError:
+            raise
         except OSError as error:
             raise RpcClientError("daemon_offline", "auth_connect_failed") from error
+        if len(auth_bytes) > self._max_reply_bytes:
+            raise RpcClientError("reply_too_large", "reply_over_max_bytes")
         auth_reply = _parse_reply("auth2", auth_bytes.decode("utf-8", errors="replace"))
         return "authorized" in auth_reply.fields
 

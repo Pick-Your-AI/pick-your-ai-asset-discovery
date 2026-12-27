@@ -23,7 +23,7 @@
     },
     {
       "path": "tests/fixtures/sources/e19-wp06-adapter-capability-matrix.json",
-      "sha256": "sha256:fa33a90943f7a70d37df648cb8f66cde9410f09b1fbed460ab4eb398e11460f0"
+      "sha256": "sha256:c77ccf9543ce4b697f6280973892b9f1028f04f6fd5bb9324ce35e81df5208c1"
     },
     {
       "path": "tests/contracts/e19_wp06_record_adapters_their_operating.py",
@@ -67,7 +67,7 @@
     },
     {
       "path": "collectors/boinc/boinc-rpc-api-integration/boinc_rpc_client.py",
-      "sha256": "sha256:76f6b069e7cbf8db46c3816a51f6173b99d62ef1406cdec08bd39572bf81240e"
+      "sha256": "sha256:521dddedd2a706c859ae141c0dcc18cbd4f3b79563ff858c3414d8cdfd6de4cf"
     },
     {
       "path": "collectors/boinc/error-handling/boinc_errors.py",
