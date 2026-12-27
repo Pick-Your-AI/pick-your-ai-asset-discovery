@@ -43,6 +43,8 @@ All execution in this contract is 100% offline with Python 3.12+ standard librar
 
 `Cloud-hosted infrastructure` is tracked in `project/platform-matrix.yaml` (`status: "not-yet-verified"`, `evidence: null`). Each cloud provider profile (**AWS**, **Azure**, **GCP**) is validated independently; verification for one provider never grants parity to another.
 
+Gate status: see the [gate record](../work-packages/UAD-E11-WP23-WP29-gate-record.md) — `F0` is recorded as an offline contract pass only; `F2` verification and the `PLAT-BSD-NET-IOT-VIRT` (`F2`) gate stay open, and this spec claims no lab, emulator, or native verification.
+
 <!-- BEGIN CLOUD PROFILE TABLE -->
 | Profile | Display Name | `os_arch` | Metadata Surface | Account ID Label | Matrix Status |
 | --- | --- | --- | --- | --- | --- |

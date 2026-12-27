@@ -59,5 +59,6 @@ Deliver an offline container inventory contract distinguishing **container names
 ## 4. Honesty Boundary and Unresolved Inputs
 
 - Offline verification runs at tier `F0` (`evidence_grade: "offline-synthetic"`, `actual_environment: "offline"`).
+- Gate status: see the [gate record](UAD-E11-WP23-WP29-gate-record.md). `F0` is recorded as an offline contract pass only. The `PLAT-BSD-NET-IOT-VIRT` (`F2`) gate stays open until it passes on current evidence (section 2, item 5 of that record). This work package stays open until then, and only the named owner closes it.
 - `project/platform-matrix.yaml` retains `status: "not-yet-verified"` and `evidence: null` for `Containers` until separately approved isolated container runtime receipts are collected.
 - Container-scoped evidence never claims host-wide OS or physical hardware verification (`host_container_parity_forbidden`, `hardware_catalog.admissible: false`).
