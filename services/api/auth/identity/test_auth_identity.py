@@ -1,11 +1,15 @@
 """Tests for E13-02 auth identity resolution, bounded key rollover, and non-leaking denials."""
 from __future__ import annotations
 
+import base64
 from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
 import json
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[4]
 if str(ROOT) not in sys.path:
@@ -339,6 +343,147 @@ class TestAuthIdentityResolver(unittest.TestCase):
             expected_code="UAD_AUTH_FORBIDDEN",
             expected_audit_reason="device_id_mismatch",
             forbidden_substrings=(self.device_a, self.device_b),
+        )
+
+    def _sign_raw_payload(self, payload_bytes: bytes) -> str:
+        def _b64url(data: bytes) -> str:
+            return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+        header = {"alg": "HS256", "typ": "UAD+JWT", "kid": "kid-active"}
+        header_b64 = _b64url(
+            json.dumps(header, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        )
+        payload_b64 = _b64url(payload_bytes)
+        signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+        sig = hmac.new(self.active_secret, signing_input, hashlib.sha256).digest()
+        return f"{header_b64}.{payload_b64}.{_b64url(sig)}"
+
+    def test_rejects_non_finite_out_of_range_and_boolean_temporal_claims(self) -> None:
+        base_interactive = self._base_claims(self.fixtures["interactive_session"])
+        base_collector = self._base_claims(self.fixtures["collector_credential"])
+
+        raw_exp_1e309 = (
+            json.dumps({**base_interactive, "exp": "__RAW__"}, separators=(",", ":"))
+            .replace('"__RAW__"', "1e309")
+            .encode("utf-8")
+        )
+        raw_nbf_1e309 = (
+            json.dumps({**base_interactive, "nbf": "__RAW__"}, separators=(",", ":"))
+            .replace('"__RAW__"', "1e309")
+            .encode("utf-8")
+        )
+
+        cases: list[tuple[str, str, str]] = [
+            ("exp_nan", sign_identity_token({**base_interactive, "exp": float("nan")}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("exp_pos_inf", sign_identity_token({**base_interactive, "exp": float("inf")}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("exp_neg_inf", sign_identity_token({**base_interactive, "exp": float("-inf")}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("exp_1e20", sign_identity_token({**base_interactive, "exp": 1e20}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("exp_neg_1e20", sign_identity_token({**base_interactive, "exp": -1e20}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("exp_huge_int", sign_identity_token({**base_interactive, "exp": 10**400}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("exp_raw_1e309", self._sign_raw_payload(raw_exp_1e309), "missing_temporal_claims"),
+            ("exp_true", sign_identity_token({**base_interactive, "exp": True}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("exp_false", sign_identity_token({**base_interactive, "exp": False}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("iat_nan", sign_identity_token({**base_interactive, "iat": float("nan")}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("iat_pos_inf", sign_identity_token({**base_interactive, "iat": float("inf")}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("iat_neg_inf", sign_identity_token({**base_interactive, "iat": float("-inf")}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("iat_1e20", sign_identity_token({**base_interactive, "iat": 1e20}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("iat_neg_1e20", sign_identity_token({**base_interactive, "iat": -1e20}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("iat_huge_int", sign_identity_token({**base_interactive, "iat": 10**400}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("iat_true", sign_identity_token({**base_interactive, "iat": True}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("iat_false", sign_identity_token({**base_interactive, "iat": False}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("nbf_nan", sign_identity_token({**base_interactive, "nbf": float("nan")}, kid="kid-active", secret=self.active_secret), "token_not_yet_valid"),
+            ("nbf_pos_inf", sign_identity_token({**base_interactive, "nbf": float("inf")}, kid="kid-active", secret=self.active_secret), "token_not_yet_valid"),
+            ("nbf_neg_inf", sign_identity_token({**base_interactive, "nbf": float("-inf")}, kid="kid-active", secret=self.active_secret), "token_not_yet_valid"),
+            ("nbf_1e20", sign_identity_token({**base_interactive, "nbf": 1e20}, kid="kid-active", secret=self.active_secret), "token_not_yet_valid"),
+            ("nbf_neg_1e20", sign_identity_token({**base_interactive, "nbf": -1e20}, kid="kid-active", secret=self.active_secret), "token_not_yet_valid"),
+            ("nbf_huge_int", sign_identity_token({**base_interactive, "nbf": 10**400}, kid="kid-active", secret=self.active_secret), "token_not_yet_valid"),
+            ("nbf_raw_1e309", self._sign_raw_payload(raw_nbf_1e309), "token_not_yet_valid"),
+            ("nbf_true", sign_identity_token({**base_interactive, "nbf": True}, kid="kid-active", secret=self.active_secret), "token_not_yet_valid"),
+            ("nbf_false", sign_identity_token({**base_interactive, "nbf": False}, kid="kid-active", secret=self.active_secret), "token_not_yet_valid"),
+            ("collector_nbf_nan", sign_identity_token({**base_collector, "nbf": float("nan")}, kid="kid-active", secret=self.active_secret), "token_not_yet_valid"),
+            ("collector_iat_false", sign_identity_token({**base_collector, "iat": False}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+            ("collector_exp_1e20", sign_identity_token({**base_collector, "exp": 1e20}, kid="kid-active", secret=self.active_secret), "missing_temporal_claims"),
+        ]
+
+        for label, token, expected_reason in cases:
+            with self.subTest(case=label):
+                with self.assertRaises(IdentityResolutionError) as ctx:
+                    self.resolver.resolve(token, now=self.now)
+                self._assert_non_leaking_error(
+                    ctx.exception,
+                    expected_code="UAD_AUTH_UNAUTHENTICATED",
+                    expected_audit_reason=expected_reason,
+                    forbidden_substrings=("NaN", "Infinity", "sess-synthetic-01", "cred-synthetic-01"),
+                )
+
+    def test_rejects_boolean_exp_even_at_unix_epoch(self) -> None:
+        epoch_now = datetime(1970, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+        epoch_resolver = PrincipalResolver(
+            expected_issuer=self.issuer,
+            expected_audience=self.audience,
+            keyring={
+                "kid-active": SigningKeyRecord(
+                    kid="kid-active",
+                    secret=self.active_secret,
+                    not_before=epoch_now - timedelta(hours=1),
+                    expires_at=epoch_now + timedelta(hours=24),
+                )
+            },
+            identity_store=self.store,
+        )
+        token = sign_identity_token(
+            {
+                **self._base_claims(self.fixtures["interactive_session"]),
+                "iat": 0,
+                "exp": True,
+            },
+            kid="kid-active",
+            secret=self.active_secret,
+        )
+        with self.assertRaises(IdentityResolutionError) as ctx:
+            epoch_resolver.resolve(token, now=epoch_now)
+        self._assert_non_leaking_error(
+            ctx.exception,
+            expected_code="UAD_AUTH_UNAUTHENTICATED",
+            expected_audit_reason="missing_temporal_claims",
+            forbidden_substrings=("exp", "sess-synthetic-01"),
+        )
+
+    def test_accepts_finite_float_temporal_claims(self) -> None:
+        now_ts = self.now.timestamp()
+        claims = {
+            **self._base_claims(self.fixtures["interactive_session"]),
+            "iat": now_ts - 60.5,
+            "nbf": now_ts - 5.25,
+            "exp": now_ts + 600.75,
+        }
+        token = sign_identity_token(claims, kid="kid-active", secret=self.active_secret)
+        principal = self.resolver.resolve(token, now=self.now)
+        self.assertIsInstance(principal, InteractiveUserPrincipal)
+        self.assertEqual(
+            principal.issued_at, datetime.fromtimestamp(now_ts - 60.5, tz=timezone.utc)
+        )
+        self.assertEqual(
+            principal.expires_at, datetime.fromtimestamp(now_ts + 600.75, tz=timezone.utc)
+        )
+
+    def test_fails_closed_on_recursion_error_during_token_decode(self) -> None:
+        token = sign_identity_token(
+            self._base_claims(self.fixtures["interactive_session"]),
+            kid="kid-active",
+            secret=self.active_secret,
+        )
+        with mock.patch(
+            "services.api.auth.identity.resolver.json.loads",
+            side_effect=RecursionError("maximum recursion depth exceeded"),
+        ):
+            with self.assertRaises(IdentityResolutionError) as ctx:
+                self.resolver.resolve(token, now=self.now)
+        self._assert_non_leaking_error(
+            ctx.exception,
+            expected_code="UAD_AUTH_UNAUTHENTICATED",
+            expected_audit_reason="token_decode_failed",
+            forbidden_substrings=("recursion", "RecursionError"),
         )
 
 
