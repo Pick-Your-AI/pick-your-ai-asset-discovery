@@ -104,8 +104,12 @@ class PgObservationSink:
                     if str(eid) in eid_to_key
                 }
 
-    def persist(self, rows: Sequence[tuple[Any, ...]]) -> list[int]:
-        """Atomically persist devices, raw_envelopes, raw_receipts, and outbox rows in FK order."""
+    def persist(self, rows: Sequence[tuple[Any, ...]]) -> list[int | None]:
+        """Atomically persist devices, raw_envelopes, raw_receipts, and outbox rows in FK order.
+
+        Returns one entry per row: its outbox message ID, or None if PostgreSQL cannot hold its
+        ingested_at. Several rows can have one envelope ID; the first one it can hold is stored.
+        """
         if not rows:
             return []
 
@@ -154,10 +158,27 @@ class PgObservationSink:
             )
 
         tenant_id = next(iter(tenants))
-        message_ids: list[int] = []
+        message_ids: dict[str, int] = {}
         with self.tx_manager.transaction(PgRole.UAD_INGEST_WRITER, tenant_id=tenant_id) as conn:
             with conn.cursor() as cur:
-                for item in parsed:
+                # Same cast and same now() as trigger uad_inv_check_ingested_at (migration 0012), so
+                # a row it would refuse is left out here instead of failing the whole transaction.
+                cur.execute(
+                    """
+                    SELECT n
+                      FROM unnest(%s::text[]) WITH ORDINALITY AS t (ingested_at, n)
+                     WHERE CASE WHEN pg_input_is_valid(ingested_at, 'timestamptz')
+                                THEN ingested_at::timestamptz < timestamptz '2020-01-01T00:00:00Z'
+                                     OR ingested_at::timestamptz > now() + interval '5 minutes'
+                                ELSE true
+                           END
+                    """,
+                    ([item["ingested_at"] for item in parsed],),
+                )
+                refused = {n for (n,) in cur.fetchall()}
+                for n, item in enumerate(parsed, start=1):
+                    if n in refused or item["envelope_id"] in message_ids:
+                        continue
                     cur.execute(
                         """
                         INSERT INTO user_data.devices (device_id, tenant_id)
@@ -228,10 +249,11 @@ class PgObservationSink:
                             item["received_at"],
                         ),
                     )
-                    row_id = cur.fetchone()
-                    if row_id is not None:
-                        message_ids.append(int(row_id[0]))
-        return message_ids
+                    message_ids[item["envelope_id"]] = int(cur.fetchone()[0])
+        return [
+            None if n in refused else message_ids[item["envelope_id"]]
+            for n, item in enumerate(parsed, start=1)
+        ]
 
     def count(self, *, tenant_id: str | None = None) -> int:
         """Count accepted receipts in the active tenant scope."""

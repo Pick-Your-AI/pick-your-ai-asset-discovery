@@ -239,11 +239,13 @@ class InMemoryObservationSink:
     def stored_digests(self, keys: set[str]) -> dict[str, str]:
         return {k: self._digests[k] for k in keys if k in self._digests}
 
-    def persist(self, rows: list[tuple[Any, ...]]) -> None:
+    def persist(self, rows: list[tuple[Any, ...]]) -> list[str | None]:
+        rows, results = obs_http.rows_in_bounds(rows)
         for row in rows:
             self.rows.append(row)
             # idempotency_key is index 4, content_digest is index 5
             self._digests[str(row[4])] = str(row[5])
+        return results
 
     def count(self) -> int:
         return len(self.rows)

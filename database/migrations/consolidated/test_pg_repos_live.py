@@ -384,6 +384,31 @@ def test_pg_repositories_live_postgres_16() -> None:
             effective_at=now,
         )
         assert len(retention_repo.list_tombstones(tenant_a)) == 1
+
+        # 7. PgObservationSink leaves out the rows trigger uad_inv_check_ingested_at would refuse and stores the rest
+        with psycopg.connect(runner_dsn) as bounds_conn, bounds_conn.transaction():  # one now() for the whole block
+            db_now = bounds_conn.execute("SELECT now()").fetchone()[0].astimezone(timezone.utc)
+            limit = db_now + timedelta(minutes=5)
+            storable = {
+                "2020-01-01T00:00:00Z": True,
+                "2019-12-31T23:59:59.9999999Z": True,  # PostgreSQL rounds this to 2020-01-01
+                "2019-12-31T23:59:59.999999Z": False,
+                limit.isoformat(): True,
+                (limit + timedelta(microseconds=1)).isoformat(): False,
+                "2026-06-01T12:00:00,5Z": False,  # Python reads this form, PostgreSQL does not
+            }
+            rows = []
+            for n, ingested_at in enumerate(storable):
+                key = f"uad-idem-v1/{tenant_a}/{n:064d}"
+                record = {**envelope, "source_record_id": f"live-bounds-{n}", "ingested_at": ingested_at}
+                api_clock = (db_now - timedelta(minutes=10)).isoformat()  # 10 minutes slow: must not matter
+                rows.append((stable_observation_id(key), tenant_a, device_a, "boinc", key, sha, f"col-bounds-{n}",
+                             "00000000-0000-4000-8000-000000000002", json.dumps(record), api_clock))
+            stored = PgObservationSink(PgTxManager(conn=bounds_conn), tenant_id=tenant_a).persist(rows)
+            assert [message_id is not None for message_id in stored] == list(storable.values())
+        assert set(sink.stored_digests([row[4] for row in rows])) == {
+            row[4] for row, kept in zip(rows, storable.values()) if kept
+        }
     finally:
         root_db.run(f"DROP DATABASE IF EXISTS {scratch_db} WITH (FORCE);")
         root_db.run(f"DROP ROLE IF EXISTS {runner_role};")

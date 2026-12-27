@@ -110,9 +110,9 @@ class SpyingSink:
         self.stored_digests_calls.append(set(keys))
         return self._inner.stored_digests(keys)
 
-    def persist(self, rows: list[tuple[Any, ...]]) -> None:
+    def persist(self, rows: list[tuple[Any, ...]]) -> list[str | None]:
         self.persist_calls.append(list(rows))
-        self._inner.persist(rows)
+        return self._inner.persist(rows)
 
     def count(self) -> int:
         return self._inner.count()

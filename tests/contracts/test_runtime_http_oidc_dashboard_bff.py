@@ -787,11 +787,13 @@ def test_api_runtime_budget_limiter_429_and_observations_batch() -> None:
     valid_obs["idempotency_key"] = obs_http.envelope_v2.idempotency_key(
         TENANT_A, valid_obs["source_id"], valid_obs["source_record_id"]
     )
+    ahead_obs = {**valid_obs, "source_record_id": "src-rec-2", "ingested_at": (NOW + timedelta(minutes=6)).isoformat()}
+    ahead_obs["idempotency_key"] = obs_http.envelope_v2.idempotency_key(TENANT_A, ahead_obs["source_id"], "src-rec-2")
     batch_body = json.dumps(
         {
             "batch_version": "1.0.0",
             "batch_id": str(uuid.uuid4()),
-            "observations": [valid_obs],
+            "observations": [valid_obs, ahead_obs],
         }
     ).encode("utf-8")
 
@@ -807,6 +809,7 @@ def test_api_runtime_budget_limiter_429_and_observations_batch() -> None:
         body=batch_body,
     )
     assert res_ok.status == 202, res_ok.body
+    assert [x["errors"] for x in res_ok.json()["records"]] == [[], ["ingested_at_out_of_bounds"]]
     assert res_ok.json()["receipt"]["counts"]["accepted"] == 1
     assert sink.count() == 1
 
