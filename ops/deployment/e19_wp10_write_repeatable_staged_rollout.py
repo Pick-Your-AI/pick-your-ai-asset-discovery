@@ -196,15 +196,17 @@ def verify_runbook_parity(repo_root: Path = REPO_ROOT) -> list[str]:
             findings.append(f"runbook_missing_term:{term}")
 
     # Verify all relative markdown links resolve inside repo_root.
+    resolved_root = repo_root.resolve()
     for match in re.finditer(r"\[[^\]]+\]\(([^)]+)\)", text):
         target = match.group(1).strip()
         if target.startswith(("http://", "https://", "#")):
             continue
-        resolved = (runbook_path.parent / target).resolve()
-        if not resolved.exists():
-            findings.append(f"broken_relative_link:{target}")
-        elif not str(resolved).startswith(str(repo_root.resolve())):
+        target_path = target.split("#", 1)[0]
+        resolved = (runbook_path.parent / target_path).resolve()
+        if not resolved.is_relative_to(resolved_root):
             findings.append(f"link_escapes_repo:{target}")
+        elif not resolved.exists():
+            findings.append(f"broken_relative_link:{target}")
 
     # Verify pinned-migrations table matches live migrate.load() checksums.
     mig_block = extract_marked_block(text, "pinned-migrations")
@@ -255,6 +257,7 @@ def verify_pinned_inputs(
     findings: list[str] = []
     if not isinstance(input_digests, dict):
         return ["invalid_input_digests_type"]
+    resolved_root = repo_root.resolve()
     for rel_path in REQUIRED_PINNED_INPUTS:
         if rel_path not in input_digests:
             findings.append(f"missing_pinned_input:{rel_path}")
@@ -262,7 +265,10 @@ def verify_pinned_inputs(
         if not _is_sha256(expected):
             findings.append(f"malformed_pinned_digest:{rel_path}:{expected!r}")
             continue
-        disk_path = repo_root / rel_path
+        disk_path = (repo_root / rel_path).resolve()
+        if not disk_path.is_relative_to(resolved_root):
+            findings.append(f"pinned_input_escapes_repo:{rel_path}")
+            continue
         if not disk_path.is_file():
             findings.append(f"missing_pinned_file:{rel_path}")
             continue
@@ -307,8 +313,13 @@ def _check_config_and_artifacts(
 ) -> tuple[str, str] | None:
     """Validate overlay JSON and candidate pinned artifact digests."""
     overlay_rel = str(facts.get("overlay_path", "")).strip()
-    overlay_path = repo_root / overlay_rel
-    if not overlay_rel or not overlay_path.is_file():
+    if not overlay_rel:
+        return ("STOP-CONFIG-INVALID", f"overlay file missing: {overlay_rel!r}")
+    resolved_root = repo_root.resolve()
+    overlay_path = (repo_root / overlay_rel).resolve()
+    if not overlay_path.is_relative_to(resolved_root):
+        return ("STOP-CONFIG-INVALID", f"overlay path escapes repo: {overlay_rel!r}")
+    if not overlay_path.is_file():
         return ("STOP-CONFIG-INVALID", f"overlay file missing: {overlay_rel!r}")
     overlay_result = _OVERLAY.validate_overlay_file(
         overlay_path,

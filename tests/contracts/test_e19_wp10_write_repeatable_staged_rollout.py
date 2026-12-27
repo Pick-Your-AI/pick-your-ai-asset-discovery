@@ -22,6 +22,8 @@ import copy
 import importlib.util
 import json
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 
@@ -77,6 +79,184 @@ def test_deliverables_exist_unique_and_no_init_py() -> None:
 
 def test_runbook_parity_links_and_migration_checksums() -> None:
     assert mod.verify_runbook_parity(ROOT) == []
+
+
+def _build_temp_runbook_repo(tmp_path: Path) -> Path:
+    """Create a minimal synthetic repo under ``tmp_path / 'repo'`` for runbook parity tests."""
+    repo = tmp_path / "repo"
+    runbook_dst = repo / "docs" / "runbooks" / "deploy.md"
+    runbook_dst.parent.mkdir(parents=True, exist_ok=True)
+    runbook_text = RUNBOOK_PATH.read_text(encoding="utf-8")
+    runbook_dst.write_text(runbook_text, encoding="utf-8")
+
+    # Mirror every valid relative link target from deploy.md inside tmp_path/repo.
+    for match in re.finditer(r"\[[^\]]+\]\(([^)]+)\)", runbook_text):
+        target = match.group(1).strip()
+        if target.startswith(("http://", "https://", "#")):
+            continue
+        target_path = target.split("#", 1)[0]
+        src = (RUNBOOK_PATH.parent / target_path).resolve()
+        dst = (runbook_dst.parent / target_path).resolve()
+        assert dst.is_relative_to(repo.resolve())
+        if src.is_dir():
+            dst.mkdir(parents=True, exist_ok=True)
+        else:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text("stub\n", encoding="utf-8")
+
+    shutil.copytree(
+        ROOT / "database" / "migrate" / "releases" / "synthetic",
+        repo / "database" / "migrate" / "releases" / "synthetic",
+        dirs_exist_ok=True,
+    )
+    return repo
+
+
+def test_runbook_parity_blocks_sibling_prefix_outside_and_symlink_escapes(
+    tmp_path: Path,
+) -> None:
+    repo = _build_temp_runbook_repo(tmp_path)
+    runbook = repo / "docs" / "runbooks" / "deploy.md"
+    base_text = runbook.read_text(encoding="utf-8")
+    assert mod.verify_runbook_parity(repo) == []
+
+    # Valid relative links inside repo (regular file, fragment, and internal symlink) pass.
+    valid_doc = repo / "docs" / "architecture" / "extra-valid.md"
+    valid_doc.write_text("# Valid\n", encoding="utf-8")
+    internal_symlink = repo / "docs" / "runbooks" / "internal-link.md"
+    internal_symlink.symlink_to(valid_doc)
+    runbook.write_text(
+        base_text
+        + "\n[valid](../architecture/extra-valid.md)\n"
+        + "[valid-frag](../architecture/extra-valid.md#overview)\n"
+        + "[internal-sym](internal-link.md)\n",
+        encoding="utf-8",
+    )
+    assert mod.verify_runbook_parity(repo) == []
+
+    # Sibling-directory prefix escape (e.g. repo-evil next to repo) must fail closed.
+    sibling_evil = tmp_path / "repo-evil"
+    sibling_evil.mkdir()
+    sibling_secret = sibling_evil / "secret.txt"
+    sibling_secret.write_text("secret\n", encoding="utf-8")
+    runbook.write_text(
+        base_text + "\n[escape](../../../repo-evil/secret.txt)\n",
+        encoding="utf-8",
+    )
+    assert mod.verify_runbook_parity(repo) == [
+        "link_escapes_repo:../../../repo-evil/secret.txt"
+    ]
+
+    # Generic ../outside escape must fail closed.
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+    outside_secret = outside_dir / "secret.txt"
+    outside_secret.write_text("secret\n", encoding="utf-8")
+    runbook.write_text(
+        base_text + "\n[outside](../../../outside/secret.txt)\n",
+        encoding="utf-8",
+    )
+    assert mod.verify_runbook_parity(repo) == [
+        "link_escapes_repo:../../../outside/secret.txt"
+    ]
+
+    # Symlink inside repo pointing outside (both sibling-prefix and generic outside) must fail closed.
+    sym_sibling = repo / "docs" / "runbooks" / "symlink-sibling.md"
+    sym_sibling.symlink_to(sibling_secret)
+    runbook.write_text(
+        base_text + "\n[sym-sibling](symlink-sibling.md)\n",
+        encoding="utf-8",
+    )
+    assert mod.verify_runbook_parity(repo) == ["link_escapes_repo:symlink-sibling.md"]
+
+    sym_outside = repo / "docs" / "runbooks" / "symlink-outside.md"
+    sym_outside.symlink_to(outside_secret)
+    runbook.write_text(
+        base_text + "\n[sym-outside](symlink-outside.md)\n",
+        encoding="utf-8",
+    )
+    assert mod.verify_runbook_parity(repo) == ["link_escapes_repo:symlink-outside.md"]
+
+    # Non-existent sibling-prefix escape and absolute path escape also fail closed.
+    runbook.write_text(
+        base_text + "\n[missing-escape](../../../repo-evil/nonexistent.txt)\n",
+        encoding="utf-8",
+    )
+    assert mod.verify_runbook_parity(repo) == [
+        "link_escapes_repo:../../../repo-evil/nonexistent.txt"
+    ]
+
+    runbook.write_text(
+        base_text + f"\n[abs-escape]({outside_secret})\n",
+        encoding="utf-8",
+    )
+    assert mod.verify_runbook_parity(repo) == [f"link_escapes_repo:{outside_secret}"]
+
+    # Non-existent in-repo link still reports broken_relative_link.
+    runbook.write_text(
+        base_text + "\n[missing](../architecture/missing-inside-repo.md)\n",
+        encoding="utf-8",
+    )
+    assert mod.verify_runbook_parity(repo) == [
+        "broken_relative_link:../architecture/missing-inside-repo.md"
+    ]
+
+
+def test_pinned_inputs_and_overlay_reject_repo_escapes(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    sibling_evil = tmp_path / "repo-evil"
+    sibling_evil.mkdir()
+    evil_secret = sibling_evil / "secret.txt"
+    evil_secret.write_text("secret\n", encoding="utf-8")
+    evil_overlay = sibling_evil / "staging.json"
+    shutil.copy2(ROOT / "config" / "overlays" / "staging.json", evil_overlay)
+
+    (repo / "config").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(
+        ROOT / "config" / "environment.schema.json",
+        repo / "config" / "environment.schema.json",
+    )
+    for rel in mod.REQUIRED_PINNED_INPUTS:
+        dst = repo / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / rel, dst)
+
+    valid_digests = {rel: mod.sha256_file(repo / rel) for rel in mod.REQUIRED_PINNED_INPUTS}
+    assert mod.verify_pinned_inputs(valid_digests, repo_root=repo) == []
+
+    # Sibling-prefix pinned input escape must fail closed even with matching SHA-256.
+    escaped_digests = dict(valid_digests)
+    escaped_digests["../repo-evil/secret.txt"] = mod.sha256_file(evil_secret)
+    assert mod.verify_pinned_inputs(escaped_digests, repo_root=repo) == [
+        "pinned_input_escapes_repo:../repo-evil/secret.txt"
+    ]
+
+    # Symlink pinned input escaping repo must fail closed.
+    pinned_sym = repo / "docs" / "symlink-secret.txt"
+    pinned_sym.symlink_to(evil_secret)
+    sym_digests = dict(valid_digests)
+    sym_digests["docs/symlink-secret.txt"] = mod.sha256_file(evil_secret)
+    assert mod.verify_pinned_inputs(sym_digests, repo_root=repo) == [
+        "pinned_input_escapes_repo:docs/symlink-secret.txt"
+    ]
+
+    # Sibling-prefix and symlink overlay paths must fail closed with STOP-CONFIG-INVALID.
+    clean = _load_json(CLEAN_RECEIPT_PATH)
+    clean["input_digests"] = valid_digests
+
+    sibling_overlay_facts = copy.deepcopy(clean)
+    sibling_overlay_facts["overlay_path"] = "../repo-evil/staging.json"
+    res_sibling = mod.evaluate_staged_rollout(sibling_overlay_facts, repo_root=repo)
+    assert res_sibling["promoted"] is False
+    assert res_sibling["stop_id"] == "STOP-CONFIG-INVALID"
+
+    overlay_sym = repo / "config" / "overlays" / "symlink-staging.json"
+    overlay_sym.symlink_to(evil_overlay)
+    sym_overlay_facts = copy.deepcopy(clean)
+    sym_overlay_facts["overlay_path"] = "config/overlays/symlink-staging.json"
+    res_sym = mod.evaluate_staged_rollout(sym_overlay_facts, repo_root=repo)
+    assert res_sym["promoted"] is False
+    assert res_sym["stop_id"] == "STOP-CONFIG-INVALID"
 
 
 # ---------------------------------------------------------------------------
