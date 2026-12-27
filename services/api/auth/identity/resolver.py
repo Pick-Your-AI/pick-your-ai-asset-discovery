@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 import hmac
 import json
+import math
 import re
 from typing import Any, Protocol
 
@@ -79,6 +80,24 @@ def _b64url_decode(segment: str) -> bytes:
     return base64.urlsafe_b64decode((segment + padding).encode("ascii"))
 
 
+def _is_numeric(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _timestamp_claim(value: Any) -> float | None:
+    """Return a NumericDate claim as a finite, representable POSIX timestamp, else ``None``."""
+    if not _is_numeric(value):
+        return None
+    try:
+        ts = float(value)
+        if not math.isfinite(ts):
+            return None
+        datetime.fromtimestamp(ts, tz=timezone.utc)
+    except (OverflowError, ValueError, OSError):
+        return None
+    return ts
+
+
 def sign_identity_token(claims: dict[str, Any], *, kid: str, secret: bytes) -> str:
     """Create an HMAC-SHA256 signed token for offline stub/contract verification."""
     header = {"alg": "HS256", "typ": "UAD+JWT", "kid": kid}
@@ -126,7 +145,7 @@ class PrincipalResolver:
             header = json.loads(_b64url_decode(header_b64).decode("utf-8"))
             claims = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
             provided_sig = _b64url_decode(sig_b64)
-        except (ValueError, UnicodeDecodeError) as exc:
+        except (ValueError, UnicodeDecodeError, RecursionError) as exc:
             raise IdentityResolutionError("UAD_AUTH_UNAUTHENTICATED", "token_decode_failed") from exc
 
         if not isinstance(header, dict) or not isinstance(claims, dict):
@@ -156,16 +175,16 @@ class PrincipalResolver:
         if not aud_valid:
             raise IdentityResolutionError("UAD_AUTH_UNAUTHENTICATED", "audience_mismatch")
 
-        exp = claims.get("exp")
-        iat = claims.get("iat")
-        if not isinstance(exp, (int, float)) or not isinstance(iat, (int, float)):
+        exp = _timestamp_claim(claims.get("exp"))
+        iat = _timestamp_claim(claims.get("iat"))
+        if exp is None or iat is None:
             raise IdentityResolutionError("UAD_AUTH_UNAUTHENTICATED", "missing_temporal_claims")
 
         now_ts = now.timestamp()
         if now_ts > float(exp) + self.max_clock_skew_seconds:
             raise IdentityResolutionError("UAD_AUTH_UNAUTHENTICATED", "token_expired")
-        nbf = claims.get("nbf")
-        if nbf is not None:
+        if claims.get("nbf") is not None:
+            nbf = _timestamp_claim(claims.get("nbf"))
             if not isinstance(nbf, (int, float)) or now_ts + self.max_clock_skew_seconds < float(nbf):
                 raise IdentityResolutionError("UAD_AUTH_UNAUTHENTICATED", "token_not_yet_valid")
 
