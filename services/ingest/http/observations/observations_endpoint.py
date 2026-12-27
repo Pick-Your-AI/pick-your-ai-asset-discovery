@@ -198,7 +198,7 @@ class ObservationsEndpoint:
         # 3. byte bound before parsing
         declared = headers.get("content-length")
         if declared is not None:
-            normalized_length = declared.strip()
+            normalized_length = declared.strip(" \t")  # the only padding HTTP allows
             try:
                 too_large = (
                     not (normalized_length.isascii() and normalized_length.isdigit())
