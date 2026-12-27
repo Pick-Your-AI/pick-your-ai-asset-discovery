@@ -22,7 +22,7 @@
     },
     {
       "path": "ops/deployment/e19_wp10_write_repeatable_staged_rollout.py",
-      "sha256": "sha256:8b10385897952d9b07967a332335076e2d3c18a9acf8c73fe73f3b1cbdf372b7"
+      "sha256": "sha256:5b12c81dd3e64eeaa2b438d08a4190f6900e63e106b83eebbe768cb3faf4e4dd"
     },
     {
       "path": "tests/fixtures/release/e19-wp10/clean-rollout-receipt.json",
@@ -42,7 +42,7 @@
     },
     {
       "path": "tests/contracts/test_e19_wp10_write_repeatable_staged_rollout.py",
-      "sha256": "sha256:0f9097d43d08d431a98fa34a981015fafe1155b30a837a6f46d031b23078c580"
+      "sha256": "sha256:7a21eb7285aedfa45d15f907973c935d0ada2bb6f6bcb3722b0b087b7466281c"
     },
     {
       "path": "docs/architecture/three-collections.md",
