@@ -182,10 +182,19 @@ def _parse_iso_ts(dt: datetime | str) -> datetime:
     if isinstance(dt, datetime):
         return ensure_utc_datetime(dt)
     if isinstance(dt, str):
-        normalized = dt[:-1] + "+00:00" if dt.endswith("Z") else dt
+        normalized = dt[:-1] + "+00:00" if dt.endswith(("Z", "z")) else dt
         parsed = datetime.fromisoformat(normalized)
         return ensure_utc_datetime(parsed)
     raise ValueError("timestamp must be datetime or ISO-8601 string")
+
+
+def _timestamp_range(timestamps: list[str]) -> dict[str, str] | None:
+    if not timestamps:
+        return None
+    return {
+        "min": min(timestamps, key=_parse_iso_ts),
+        "max": max(timestamps, key=_parse_iso_ts),
+    }
 
 
 def _canonical_sha256(payload: Any) -> str:
@@ -510,6 +519,12 @@ class AsyncRawExportService:
                     cur.execute("SELECT set_config('uad.tenant_id', %s, true)", (tid,))
                 yield conn
 
+    def _enforce_policy_gates(self, tenant_id: str, subject_id: str) -> None:
+        if self._export_frozen_check is not None and self._export_frozen_check(tenant_id):
+            raise RawExportError("UAD_AUTH_FORBIDDEN", "tenant_exports_frozen")
+        if self._consent_check is not None and not self._consent_check(tenant_id, subject_id):
+            raise RawExportError("UAD_AUTH_FORBIDDEN", "consent_withdrawn_or_fenced")
+
     def _resolve_request_id(self, raw_request_id: str | None) -> str:
         if raw_request_id is None:
             return new_request_id()
@@ -586,10 +601,7 @@ class AsyncRawExportService:
             except ScopeError as exc:
                 raise RawExportError(exc.code, exc.audit_reason) from exc
 
-            if self._export_frozen_check is not None and self._export_frozen_check(scope.tenant_id):
-                raise RawExportError("UAD_AUTH_FORBIDDEN", "tenant_exports_frozen")
-            if self._consent_check is not None and not self._consent_check(scope.tenant_id, subject_id):
-                raise RawExportError("UAD_AUTH_FORBIDDEN", "consent_withdrawn_or_fenced")
+            self._enforce_policy_gates(scope.tenant_id, subject_id)
 
             cursor_ingested_at: str | None = None
             cursor_envelope_id: str | None = None
@@ -729,14 +741,59 @@ class RawExportWorker:
         """Execute a submitted job under the strict PostgreSQL raw-reader role."""
         service = self._service
         if not isinstance(job, RawExportJob) or not isinstance(job.context, AuthorizedExportContext):
-            raise RawExportError("UAD_AUTH_FORBIDDEN", "unbound_export_job")
+            exc = RawExportError("UAD_AUTH_FORBIDDEN", "unbound_export_job")
+            now_iso = ensure_utc_datetime(service.clock()).isoformat().replace("+00:00", "Z")
+            service.metrics.record(outcome="denied", target="unknown", error_code=exc.error_code)
+            service._build_audit_record(
+                event_type="raw_export.denied",
+                outcome="denied",
+                request_id=new_request_id(),
+                principal=None,
+                tenant_id=None,
+                subject_id=None,
+                target="unknown",
+                denial_reason=exc.audit_reason,
+                recorded_at=now_iso,
+            )
+            raise exc
         ctx = job.context
-        if ctx.limit <= 0 or ctx.limit > HARD_ROW_CAP:
-            raise RawExportError("UAD_REQ_INVALID_FORMAT", "export_bound_exceeded")
+        target = ctx.target if ctx.target in ALLOWED_TARGETS else "unknown"
+        try:
+            if ctx.target not in ALLOWED_TARGETS:
+                raise RawExportError("UAD_REQ_INVALID_FORMAT", "unsupported_export_target")
+            if isinstance(ctx.limit, bool) or not isinstance(ctx.limit, int):
+                raise RawExportError("UAD_REQ_INVALID_FORMAT", "export_limit_must_be_int")
+            if ctx.limit <= 0 or ctx.limit > HARD_ROW_CAP:
+                raise RawExportError("UAD_REQ_INVALID_FORMAT", "export_bound_exceeded")
+            if not isinstance(ctx.subject_id, str) or not ctx.subject_id.strip():
+                raise RawExportError("UAD_AUTH_FORBIDDEN", "missing_subject_id")
+            try:
+                validate_tenant_id(ctx.tenant_id)
+            except ScopeError as exc:
+                raise RawExportError("UAD_AUTH_FORBIDDEN", exc.audit_reason) from exc
 
-        scoped_windows = self._resolve_scoped_device_ids(ctx)
-        scoped_device_ids = tuple(device for device, _ in scoped_windows)
-        raw_rows = self._query_rows(ctx, scoped_windows)
+            service._enforce_policy_gates(ctx.tenant_id, ctx.subject_id)
+
+            scoped_windows = self._resolve_scoped_device_ids(ctx)
+            scoped_device_ids = tuple(device for device, _ in scoped_windows)
+            raw_rows = self._query_rows(ctx, scoped_windows)
+        except RawExportError as exc:
+            now_iso = ensure_utc_datetime(service.clock()).isoformat().replace("+00:00", "Z")
+            service.metrics.record(outcome="denied", target=target, error_code=exc.error_code)
+            service._build_audit_record(
+                event_type="raw_export.denied",
+                outcome="denied",
+                request_id=ctx.request_id if isinstance(ctx.request_id, str) and ctx.request_id else new_request_id(),
+                principal=None,
+                actor_category=ctx.actor_category,
+                tenant_id=ctx.tenant_id if isinstance(ctx.tenant_id, str) else None,
+                subject_id=ctx.subject_id if isinstance(ctx.subject_id, str) else None,
+                target=target,
+                denial_reason=exc.audit_reason,
+                recorded_at=now_iso,
+            )
+            raise
+
         has_more = len(raw_rows) > ctx.limit
         page_rows = raw_rows[: ctx.limit]
 
@@ -759,8 +816,8 @@ class RawExportWorker:
 
         obs_times = [row["observed_at"] for row in page_rows if row.get("observed_at")]
         ing_times = [row["ingested_at"] for row in page_rows if row.get("ingested_at")]
-        observed_range = {"min": min(obs_times), "max": max(obs_times)} if obs_times else None
-        ingested_range = {"min": min(ing_times), "max": max(ing_times)} if ing_times else None
+        observed_range = _timestamp_range(obs_times)
+        ingested_range = _timestamp_range(ing_times)
 
         manifest_sha256 = _canonical_sha256(
             {
