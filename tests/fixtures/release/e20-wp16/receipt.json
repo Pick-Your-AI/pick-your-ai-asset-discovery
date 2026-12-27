@@ -27,7 +27,7 @@
     "docs/platform-support/capabilities.md": "sha256:92f202d4f8667921b6f2be3d75a724292eca15f04fa30813e3c03042af4054a2",
     "project/source-matrix.yaml": "sha256:8406f0bae4f73cf2fe3facc32e636655381bcb9e5e8387cabf0f4898e2c3fd16",
     "packages/uad_collector_version_management/collector_version_management.py": "sha256:280f9f5fbe5694904cbafafdddabbbb73a19124ab20fc4fe60a33ec719344f11",
-    "collectors/boinc/boinc-rpc-api-integration/boinc_rpc_client.py": "sha256:76f6b069e7cbf8db46c3816a51f6173b99d62ef1406cdec08bd39572bf81240e",
+    "collectors/boinc/boinc-rpc-api-integration/boinc_rpc_client.py": "sha256:521dddedd2a706c859ae141c0dcc18cbd4f3b79563ff858c3414d8cdfd6de4cf",
     "collectors/foldingathome/client.py": "sha256:d76500a4a3bce69f51c3fb8fcc71c44b33c7d8dc993ae91e088b7d738956ee52",
     "collectors/fleet/assessment.py": "sha256:cdf0f23ee73d8374af27aaa163af936ef8a2340f189c5ee2ca1363d49e02025d",
     "collectors/osquery/osquery-integration/osquery_adapter.py": "sha256:b7d739f530cf612394b38412e5df7b1d89baa65ae3fd0eda900005fec75d445a",
@@ -40,7 +40,7 @@
     "collectors/apple/mdm/fixtures.json": "sha256:399240320bf34b10f154c9510adb36958d8dc3884f4a1c234b3522163ff3322b"
   },
   "artifact_hashes": {
-    "docs/release/collector-compatibility.md": "sha256:40fd85a2dd3a20225c3c292e559a4f0791cba959ea1d89f39f2e6ce8221ae942",
+    "docs/release/collector-compatibility.md": "sha256:29b637f8ac9f61bf6f15b4782c9cb58b7bb632bbbd4595d119c3fe7e57acc8c2",
     "tests/contracts/e20_wp16_and_verify_collector_maintenance_and_retirement.py": "sha256:2d225cf06e6064c6b3df449d38fb0b09ea255905d0835bbf45908979d200a351",
     "synthetic_maintenance_bundle_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
     "synthetic_maintenance_bundle_note": "synthetic placeholder digest for offline collector maintenance checklist; never grants operational approval"

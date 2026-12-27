@@ -51,7 +51,7 @@ Every checklist row, replay check, and control in `tests/fixtures/release/e20-wp
 | `docs/platform-support/capabilities.md` | `sha256:92f202d4f8667921b6f2be3d75a724292eca15f04fa30813e3c03042af4054a2` |
 | `project/source-matrix.yaml` | `sha256:8406f0bae4f73cf2fe3facc32e636655381bcb9e5e8387cabf0f4898e2c3fd16` |
 | `packages/uad_collector_version_management/collector_version_management.py` | `sha256:280f9f5fbe5694904cbafafdddabbbb73a19124ab20fc4fe60a33ec719344f11` |
-| `collectors/boinc/boinc-rpc-api-integration/boinc_rpc_client.py` | `sha256:76f6b069e7cbf8db46c3816a51f6173b99d62ef1406cdec08bd39572bf81240e` |
+| `collectors/boinc/boinc-rpc-api-integration/boinc_rpc_client.py` | `sha256:521dddedd2a706c859ae141c0dcc18cbd4f3b79563ff858c3414d8cdfd6de4cf` |
 | `collectors/foldingathome/client.py` | `sha256:d76500a4a3bce69f51c3fb8fcc71c44b33c7d8dc993ae91e088b7d738956ee52` |
 | `collectors/fleet/assessment.py` | `sha256:cdf0f23ee73d8374af27aaa163af936ef8a2340f189c5ee2ca1363d49e02025d` |
 | `collectors/osquery/osquery-integration/osquery_adapter.py` | `sha256:b7d739f530cf612394b38412e5df7b1d89baa65ae3fd0eda900005fec75d445a` |

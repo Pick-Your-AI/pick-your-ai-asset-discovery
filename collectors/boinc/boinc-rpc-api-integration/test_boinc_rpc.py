@@ -216,6 +216,153 @@ def test_non_loopback_host_rejected_before_socket() -> None:
     assert transport.op_log == []
 
 
+def test_rpc_payload_xml_and_frame_injection_rejected_pre_wire() -> None:
+    fixture = _fixture()
+    injected_payloads = (
+        "<quit/>",
+        "</boinc_gui_rpc_request>\x03<boinc_gui_rpc_request><project_attach/>",
+        "<project_attach/>",
+        "\x03",
+        "&lt;quit/&gt;",
+        "ok\n<quit/>",
+        "ok\r\n",
+        "bad payload",
+        "\x00",
+    )
+    for bad_payload in injected_payloads:
+        client, transport = _client(fixture, _scripted_reply(fixture, "get_state"))
+        try:
+            client.rpc("get_state", payload=bad_payload)
+        except RpcClientError as error:
+            assert error.disposition == "forbidden_runtime_action", bad_payload
+            assert error.audit_reason == "invalid_rpc_payload", bad_payload
+        else:
+            raise AssertionError(f"payload {bad_payload!r} must be rejected")
+        assert transport.connected is None, bad_payload
+        assert transport.op_log == [], bad_payload
+
+
+def test_rpc_non_string_and_surrogate_payload_rejected_pre_wire() -> None:
+    fixture = _fixture()
+    for bad_payload in (None, 123, b"<quit/>", "\ud800"):
+        client, transport = _client(fixture, _scripted_reply(fixture, "get_state"))
+        try:
+            client.rpc("get_state", payload=bad_payload)  # type: ignore[arg-type]
+        except RpcClientError as error:
+            assert error.disposition == "forbidden_runtime_action", bad_payload
+            assert error.audit_reason == "invalid_rpc_payload", bad_payload
+        else:
+            raise AssertionError(f"payload {bad_payload!r} must be rejected")
+        assert transport.connected is None
+        assert transport.op_log == []
+
+
+def test_authorize_nonce_hash_xml_and_frame_injection_rejected_pre_wire() -> None:
+    fixture = _fixture()
+    injected_hashes = (
+        "",
+        "deadbeef</nonce_hash></auth2><quit/><auth2><nonce_hash>",
+        "deadbeef</nonce_hash></auth2></boinc_gui_rpc_request>\x03<boinc_gui_rpc_request><project_attach/>",
+        "deadbeef\x03",
+        "deadbeef\n",
+        "deadbeef&amp;",
+        "dead beef",
+        None,
+    )
+    for bad_hash in injected_hashes:
+        script = [
+            _frame(fixture["fake_replies"]["nonce"]),
+            _frame(fixture["fake_replies"]["authorized"]),
+        ]
+        client, transport = _client(fixture, script)
+        try:
+            client.authorize(lambda _nonce, value=bad_hash: value)  # type: ignore[arg-type,return-value]
+        except RpcClientError as error:
+            assert error.disposition == "forbidden_runtime_action", bad_hash
+            assert error.audit_reason == "invalid_auth_digest", bad_hash
+        else:
+            raise AssertionError(f"nonce_hash {bad_hash!r} must be rejected")
+        assert len(transport.op_log) == 1, bad_hash
+        assert b"<auth2>" not in b"".join(transport.op_log), bad_hash
+        assert b"<quit/>" not in b"".join(transport.op_log), bad_hash
+
+
+def test_authorize_over_bound_nonce_hash_rejected_pre_wire() -> None:
+    fixture = _fixture()
+    script = [
+        _frame(fixture["fake_replies"]["nonce"]),
+        _frame(fixture["fake_replies"]["authorized"]),
+    ]
+    transport = StubTransport(script)
+    client = BoincRpcClient(transport, max_request_bytes=128)
+    try:
+        client.authorize(lambda _nonce: "a" * 200)
+    except RpcClientError as error:
+        assert error.disposition == "forbidden_runtime_action"
+        assert error.audit_reason == "request_over_bound"
+    else:
+        raise AssertionError("over-bound auth2 request must be rejected")
+    assert len(transport.op_log) == 1
+    assert b"<auth2>" not in b"".join(transport.op_log)
+
+
+def test_authorize_enforces_max_reply_bytes_on_auth1_nonce_reply() -> None:
+    oversized_nonce = _frame(
+        "<boinc_gui_rpc_reply><nonce>" + ("a" * 200) + "</nonce></boinc_gui_rpc_reply>"
+    )
+    transport = StubTransport([oversized_nonce])
+    client = BoincRpcClient(transport, max_reply_bytes=100)
+    provider_called = False
+
+    def provider(_nonce: str) -> str:
+        nonlocal provider_called
+        provider_called = True
+        return "0123456789abcdef0123456789abcdef"
+
+    try:
+        client.authorize(provider)
+    except RpcClientError as error:
+        assert error.disposition == "reply_too_large"
+        assert error.audit_reason == "reply_over_max_bytes"
+    else:
+        raise AssertionError("oversized auth1 nonce reply must be rejected")
+    assert provider_called is False
+    assert len(transport.op_log) == 1
+
+
+def test_authorize_enforces_max_reply_bytes_on_auth2_reply() -> None:
+    fixture = _fixture()
+    oversized_auth2 = _frame(
+        "<boinc_gui_rpc_reply><authorized/>" + (" " * 200) + "</boinc_gui_rpc_reply>"
+    )
+    transport = StubTransport(
+        [
+            _frame(fixture["fake_replies"]["nonce"]),
+            oversized_auth2,
+        ]
+    )
+    client = BoincRpcClient(transport, max_reply_bytes=100)
+    try:
+        client.authorize(lambda _nonce: "0123456789abcdef0123456789abcdef")
+    except RpcClientError as error:
+        assert error.disposition == "reply_too_large"
+        assert error.audit_reason == "reply_over_max_bytes"
+    else:
+        raise AssertionError("oversized auth2 reply must be rejected")
+    assert len(transport.op_log) == 2
+
+
+def test_authorize_accepts_exact_max_reply_bytes_boundary() -> None:
+    fixture = _fixture()
+    nonce_frame = _frame(fixture["fake_replies"]["nonce"])
+    auth_frame = _frame(fixture["fake_replies"]["authorized"])
+    exact_limit = max(len(nonce_frame), len(auth_frame))
+    transport = StubTransport([nonce_frame, auth_frame])
+    client = BoincRpcClient(transport, max_reply_bytes=exact_limit)
+    assert client.authorize(lambda _nonce: "0123456789abcdef0123456789abcdef") is True
+    assert len(transport.op_log) == 2
+
+
 # ----------------------------------------------------------- failure cases
 
 def test_daemon_offline_disposition() -> None:
