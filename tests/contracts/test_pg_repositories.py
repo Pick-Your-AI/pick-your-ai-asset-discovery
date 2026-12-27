@@ -157,6 +157,7 @@ class StatefulMockPgConnection:
         self.fail_after_count: int = 0
         self.custom_handler: Any = None
         self.closed = False
+        self.now = NOW  # the server's clock
 
         self._next_message_id = 1
         self.state: dict[str, Any] = {
@@ -227,7 +228,15 @@ class StatefulMockPgConnection:
             raise FakeSqlFailure("RLS blocked: uad.tenant_id is empty")
         return self.local_tenant
 
+    def _holds_ingested_at(self, value: str) -> bool:
+        earliest = datetime(2020, 1, 1, tzinfo=timezone.utc)
+        return earliest <= datetime.fromisoformat(value) <= self.now + timedelta(minutes=5)
+
     def dispatch(self, cur: StatefulMockCursor, sql: str, params: Any) -> None:
+        if sql.startswith("SELECT n FROM unnest(%s::text[])"):
+            cur._rows = [(n,) for n, value in enumerate(params[0], start=1) if not self._holds_ingested_at(value)]
+            return
+
         if sql.startswith("INSERT INTO user_data.devices"):
             tid = self._require_tenant()
             device_id, row_tid = params
@@ -243,6 +252,8 @@ class StatefulMockPgConnection:
             assert row_tid == tid
             if device_id not in self.state["devices"] or self.state["devices"][device_id]["tenant_id"] != tid:
                 raise FakeSqlFailure("FK violation on user_data.devices")
+            if not self._holds_ingested_at(ingested_at):  # trigger uad_inv_check_ingested_at
+                raise FakeSqlFailure(f"temporal invariant: ingested_at {ingested_at}")
             if eid not in self.state["raw_envelopes"]:
                 self.state["raw_envelopes"][eid] = {
                     "envelope_id": eid,
@@ -1038,13 +1049,14 @@ def test_observation_sink_atomic_fk_order_and_endpoint_duck_typing() -> None:
     persist_ops = [sql.split("(")[0].strip() for sql, _, seq in conn.executed if seq == persist_tx_seq]
     assert persist_ops[0] == "SET LOCAL ROLE uad_ingest_writer"
     assert persist_ops[1].startswith("SELECT set_config")
+    assert persist_ops[2] == "SELECT n FROM unnest"  # one ingested_at check for the whole batch
     expected_item_order = [
         "INSERT INTO user_data.devices",
         "INSERT INTO user_data.raw_envelopes",
         "INSERT INTO user_data.raw_receipts",
         "INSERT INTO user_data.outbox",
     ]
-    assert persist_ops[2:] == expected_item_order * 2
+    assert persist_ops[3:] == expected_item_order * 2
 
     # Retry identical batch -> duplicate, 0 new writes.
     retry = endpoint.handle("POST", {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}, batch)
@@ -1074,6 +1086,27 @@ def test_observation_sink_rolls_back_all_tables_on_mid_batch_error() -> None:
     assert conn.state["raw_envelopes"] == {}
     assert conn.state["raw_receipts"] == {}
     assert conn.state["outbox"] == {}
+
+
+def test_observation_sink_leaves_out_rows_the_database_clock_refuses() -> None:
+    conn = StatefulMockPgConnection()
+    conn.now = NOW + timedelta(minutes=10)  # the API clock (received_at) is 10 minutes slow
+    limit = conn.now + timedelta(minutes=5)
+    sink = PgObservationSink(PgTxManager(conn=conn), tenant_id=TENANT_A)
+
+    def row(n: int, ingested_at: datetime) -> tuple[Any, ...]:
+        env = {**_sample_envelope(n), "ingested_at": ingested_at.isoformat()}
+        key = env["idempotency_key"]
+        return (stable_observation_id(key), TENANT_A, DEVICE_A, "boinc", key, ep.envelope_v2._content_digest(env),
+                env["observation_id"], "00000000-0000-4000-8000-000000000003", json.dumps(env), NOW.isoformat())
+
+    over = limit + timedelta(microseconds=1)
+    rows = [row(20, limit), row(21, over), row(22, over), row(22, NOW), row(22, over), row(22, NOW)]
+    assert sink.persist(rows) == [1, None, None, 2, None, 2]  # one message ID per stored envelope
+
+    assert set(conn.state["raw_envelopes"]) == {rows[0][0], rows[3][0]}
+    assert [m["envelope_id"] for m in conn.state["outbox"].values()] == [rows[0][0], rows[3][0]]
+    assert conn.tx_history == [(1, "uad_ingest_writer", TENANT_A, True)]
 
 
 # ---------------------------------------------------------------------------

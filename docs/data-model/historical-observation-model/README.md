@@ -10,7 +10,7 @@ Status: proposed contract, version 1.0.0. Standard library only, Python 3.12+. B
 | Field | Meaning | Rule |
 |---|---|---|
 | `observed_at` | valid time: when the source saw the fact | may be `null`; never filled in. Records without it are listed by `untimed()` and never placed in valid time. |
-| `ingested_at` | transaction time: when the platform recorded it | appended in non-decreasing order; never edited |
+| `ingested_at` | transaction time: when the platform recorded the observation (note: in the current HTTP v2 write contract [`e12-02-http-observations.md`](../../architecture/contracts/e12-02-http-observations.md), `ingested_at` on the submitted envelope is still collector-supplied while `receipt.received_at` records service receipt time) | appended in non-decreasing order; never edited |
 
 ## Record kinds (all append-only)
 

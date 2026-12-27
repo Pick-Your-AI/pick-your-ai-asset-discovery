@@ -110,9 +110,9 @@ class SpyingSink:
         self.stored_digests_calls.append(set(keys))
         return self._inner.stored_digests(keys)
 
-    def persist(self, rows: list[tuple[Any, ...]]) -> None:
+    def persist(self, rows: list[tuple[Any, ...]]) -> list[str | None]:
         self.persist_calls.append(list(rows))
-        self._inner.persist(rows)
+        return self._inner.persist(rows)
 
     def count(self) -> int:
         return self._inner.count()
@@ -766,7 +766,7 @@ def test_invariant_stable_observation_ids_and_cross_tenant_isolation(tmp_path: P
     # remains duplicate with identical observation_id.
     retry_a = copy.deepcopy(env_a)
     retry_a["observation_id"] = "00000000-0000-4000-9000-000000000799"
-    retry_a["ingested_at"] = "2026-06-01T13:00:00Z"
+    retry_a["ingested_at"] = "2026-06-01T13:00:00Z"  # new ingest time
     retry_a["collector_version"] = "fixture-2.0"
     retry_a["quality"] = {"state": "observed", "reasons": []}
     resp_retry = _post_json(endpoint, [retry_a], auth_profile="collector_active")

@@ -18,12 +18,14 @@ Order of work for POST /v1/observations:batch, stopping at the first failure:
   6. every record's tenant_id and device_id equal the credential's (else the
      whole batch is refused: no mixed tenants, no foreign devices)
   7. per-record validation (#251), passive-only keys and values the store
-     cannot hold (NUL characters, lone surrogates, NaN or Infinity) ->
-     per-record status
-  8. one durable transaction for all accepted records; the receipt is
-     returned only after it commits
+     cannot hold (NUL characters, lone surrogates, NaN or Infinity)
+     -> per-record status
+  8. one durable transaction for all accepted records. In it the store
+     leaves out new records whose ingested_at is outside its bounds; they
+     are rejected per record. The receipt is returned only after it commits
 Steps 1-6 refuse the whole batch and write nothing.
 """
+from datetime import datetime, timedelta
 import importlib.util
 import json
 import math
@@ -61,11 +63,37 @@ MAX_RECORDS = 500             # provisional, not measured
 REQUIRED_SCOPE = "ingest:write"
 OBSERVATION_ID_NAMESPACE = uuid.UUID("0b5e7c2a-8d1f-4e63-9a47-e12020000854")
 BATCH_KEYS = {"batch_version", "batch_id", "observations"}
+# The user_data store refuses ingested_at outside [2020-01-01, now() + 5 minutes]
+# (trigger uad_inv_check_ingested_at, migration 0012). PgObservationSink asks PostgreSQL.
+# Stores without a clock of their own use these values and the row's received_at.
+INGESTED_AT_EARLIEST = datetime.fromisoformat("2020-01-01T00:00:00+00:00")
+INGESTED_AT_MAX_AHEAD = timedelta(minutes=5)
 
 
 def stable_observation_id(idempotency_key):
     """Server observation ID: the same for every retry of the same tenant source record."""
     return str(uuid.uuid5(OBSERVATION_ID_NAMESPACE, idempotency_key))
+
+
+def _ingested_at_in_bounds(value, now):
+    ingested_at = envelope_v2._parse_time(value)
+    if ingested_at is None:
+        return False
+    return INGESTED_AT_EARLIEST <= ingested_at <= now + INGESTED_AT_MAX_AHEAD
+
+
+def rows_in_bounds(rows):
+    """For stores without a clock of their own: the rows to store, and what persist() returns.
+
+    Several rows can have one key; the first one in bounds is stored.
+    """
+    first, results = {}, []
+    for row in rows:
+        in_bounds = _ingested_at_in_bounds(json.loads(row[8])["ingested_at"], datetime.fromisoformat(row[9]))
+        if in_bounds:
+            first.setdefault(row[4], row)
+        results.append(row[0] if in_bounds else None)
+    return list(first.values()), results
 
 
 class Response:
@@ -142,7 +170,11 @@ class SqliteObservationSink:
         return dict(rows)
 
     def persist(self, rows):
-        """Insert all rows in one transaction, or none."""
+        """Insert all rows in bounds in one transaction, or none.
+
+        Returns one entry per row: its observation ID, or None if ingested_at is out of bounds.
+        """
+        rows, results = rows_in_bounds(rows)
         self.db.execute("BEGIN IMMEDIATE")
         try:
             self.db.executemany("INSERT INTO accepted_observations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
@@ -150,6 +182,7 @@ class SqliteObservationSink:
             self.db.execute("ROLLBACK")
             raise
         self.db.execute("COMMIT")
+        return results
 
     def count(self):
         return self.db.execute("SELECT count(*) FROM accepted_observations").fetchone()[0]
@@ -214,7 +247,8 @@ class ObservationsEndpoint:
                     return _error(403, "device_mismatch", f"record {index} names another device")
 
         # 7. per-record status
-        statuses, rows, seen = [None] * len(records), [], {}
+        now = self.clock()
+        statuses, seen = [None] * len(records), {}
         candidates = []
         for index, record in enumerate(records):
             if not isinstance(record, dict):
@@ -240,24 +274,31 @@ class ObservationsEndpoint:
                 continue
             candidates.append((index, record, record["idempotency_key"], envelope_v2._content_digest(record)))
         stored = self.sink.stored_digests({key for _, _, key, _ in candidates})
-        received_at = self.clock().isoformat()
+        received_at = now.isoformat()
+        new = [candidate for candidate in candidates if candidate[2] not in stored]
+        rows = [(stable_observation_id(key), principal.tenant_id, principal.device_id, principal.collector_type, key,
+                 digest, record["observation_id"], batch_id, json.dumps(record, sort_keys=True), received_at)
+                for _, record, key, digest in new]
+
+        # 8. one durable transaction, then the receipt; the store decides which ingested_at it can hold
+        results = self.sink.persist(rows) if rows else []
+        refused = {index for (index, *_), result in zip(new, results, strict=True) if result is None}
         for index, record, key, digest in candidates:
             oid = stable_observation_id(key)
             previous = seen.get(key, stored.get(key))
             if previous is None:
+                if index in refused:
+                    statuses[index] = self._status(
+                        index, "rejected", None, record["observation_id"], ["ingested_at_out_of_bounds"]
+                    )
+                    continue
                 seen[key] = digest
-                rows.append((oid, principal.tenant_id, principal.device_id, principal.collector_type, key, digest,
-                             record["observation_id"], batch_id, json.dumps(record, sort_keys=True), received_at))
                 statuses[index] = self._status(index, "accepted", oid, record["observation_id"], [])
             elif previous == digest:
                 statuses[index] = self._status(index, "duplicate", oid, record["observation_id"], [])
             else:
                 statuses[index] = self._status(index, "conflict", oid, record["observation_id"],
                                                ["same source record already received with different content"])
-
-        # 8. one durable transaction, then the receipt
-        if rows:
-            self.sink.persist(rows)
         counts = {s: sum(1 for x in statuses if x["status"] == s)
                   for s in ("accepted", "duplicate", "conflict", "rejected")}
         return Response(202, {"receipt": {
