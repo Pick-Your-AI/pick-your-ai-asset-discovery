@@ -113,6 +113,12 @@ LOOPBACK_HOSTNAMES = frozenset(
 LOOPBACK_SUFFIXES = (".localhost", ".local", ".internal.test", ".fixture")
 LOOPBACK_PREFIXES = ("fixture.", "mock.", "loopback.")
 
+_IPV4_COMPAT_NETWORK = ipaddress.IPv6Network("::/96")
+_IPV4_TRANSLATED_NETWORK = ipaddress.IPv6Network("::ffff:0:0:0/96")
+_NAT64_WELL_KNOWN_NETWORK = ipaddress.IPv6Network("64:ff9b::/96")
+_NAT64_LOCAL_USE_NETWORK = ipaddress.IPv6Network("64:ff9b:1::/48")
+_ISATAP_IID_PREFIXES = (b"\x00\x00\x5e\xfe", b"\x02\x00\x5e\xfe")
+
 
 class ErrorCode(str, Enum):
     MALFORMED_JSON = "malformed_json"
@@ -213,13 +219,42 @@ def _check_object_keys(
     return True
 
 
+def _embedded_ipv4_addresses(ip: ipaddress.IPv6Address) -> tuple[ipaddress.IPv4Address, ...]:
+    embedded: list[ipaddress.IPv4Address] = []
+    if ip.ipv4_mapped is not None:
+        embedded.append(ip.ipv4_mapped)
+    if ip.sixtofour is not None:
+        embedded.append(ip.sixtofour)
+    if ip.teredo is not None:
+        embedded.extend(ip.teredo)
+    if (
+        ip in _IPV4_COMPAT_NETWORK
+        or ip in _IPV4_TRANSLATED_NETWORK
+        or ip in _NAT64_WELL_KNOWN_NETWORK
+        or ip in _NAT64_LOCAL_USE_NETWORK
+    ):
+        embedded.append(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
+    if ip.packed[8:12] in _ISATAP_IID_PREFIXES:
+        embedded.append(ipaddress.IPv4Address(ip.packed[12:16]))
+    return tuple(embedded)
+
+
+def _is_disallowed_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if ip.is_loopback or ip.is_unspecified or ip.is_link_local:
+        return True
+    if isinstance(ip, ipaddress.IPv6Address):
+        return any(_is_disallowed_ip(embedded) for embedded in _embedded_ipv4_addresses(ip))
+    return False
+
+
 def _is_loopback_or_fixture_host(hostname: str) -> bool:
     host = hostname.strip("[]").lower().rstrip(".")
     if not host:
         return True
+    ip_candidate = host.split("%", 1)[0]
     try:
-        ip = ipaddress.ip_address(host)
-        return ip.is_loopback or ip.is_unspecified or ip.is_link_local
+        ip = ipaddress.ip_address(ip_candidate)
+        return _is_disallowed_ip(ip)
     except ValueError:
         pass
     if host in LOOPBACK_HOSTNAMES:

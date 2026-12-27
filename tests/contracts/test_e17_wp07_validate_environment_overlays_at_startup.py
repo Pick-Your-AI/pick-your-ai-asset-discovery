@@ -177,6 +177,120 @@ def test_staging_also_rejects_loopback_endpoints() -> None:
 
 
 @pytest.mark.parametrize(
+    "endpoint_key,bypass_url",
+    [
+        # NAT64 well-known prefix (64:ff9b::/96)
+        ("api_url", "https://[64:ff9b::127.0.0.1]:8443"),
+        ("api_url", "https://[64:ff9b::7f00:1]:8443"),
+        ("ingest_url", "https://[64:ff9b::169.254.169.254]:8443"),
+        ("dashboard_url", "https://[64:ff9b::0.0.0.0]:8443"),
+        ("database_url", "postgresql+tls://[64:ff9b::127.0.0.1]:5432/uad_prod"),
+        # NAT64 local-use prefix (64:ff9b:1::/48)
+        ("api_url", "https://[64:ff9b:1::127.0.0.1]:8443"),
+        ("ingest_url", "https://[64:ff9b:1:cafe::169.254.169.254]:8443"),
+        # IPv4-compatible IPv6 (::/96)
+        ("api_url", "https://[::127.0.0.1]:8443"),
+        ("ingest_url", "https://[::169.254.169.254]:8443"),
+        # IPv4-mapped IPv6 (::ffff:0:0/96) and SIIT IPv4-translated (::ffff:0:0:0/96)
+        ("api_url", "https://[::ffff:127.0.0.1]:8443"),
+        ("ingest_url", "https://[::ffff:169.254.169.254]:8443"),
+        ("dashboard_url", "https://[::ffff:0.0.0.0]:8443"),
+        ("api_url", "https://[::ffff:0:127.0.0.1]:8443"),
+        ("ingest_url", "https://[::ffff:0:169.254.169.254]:8443"),
+        # 6to4 (2002::/16)
+        ("api_url", "https://[2002:7f00:0001::1]:8443"),
+        ("ingest_url", "https://[2002:a9fe:a9fe::1]:8443"),
+        ("dashboard_url", "https://[2002:0000:0000::1]:8443"),
+        # Teredo (2001:0000::/32): client and server IPv4
+        ("api_url", "https://[2001:0000:4136:e378:8000:63bf:80ff:fffe]:8443"),
+        ("ingest_url", "https://[2001:0000:4136:e378:8000:63bf:5601:5601]:8443"),
+        ("dashboard_url", "https://[2001:0000:4136:e378:8000:63bf:ffff:ffff]:8443"),
+        ("api_url", "https://[2001:0000:7f00:0001:8000:63bf:3fff:fdd2]:8443"),
+        # ISATAP (RFC 5214)
+        ("api_url", "https://[2001:db8::5efe:127.0.0.1]:8443"),
+        ("ingest_url", "https://[2001:db8::200:5efe:169.254.169.254]:8443"),
+        # Zone-scoped IPv6 literals (%25zone and %zone)
+        ("api_url", "https://[fe80::1%25eth0]:8443"),
+        ("api_url", "https://[::1%25lo0]:8443"),
+        ("api_url", "https://[64:ff9b::127.0.0.1%25eth0]:8443"),
+        ("ingest_url", "https://[64:ff9b::169.254.169.254%eth0]:8443"),
+        ("dashboard_url", "https://[::127.0.0.1%25lo0]:8443"),
+        ("api_url", "https://[2002:7f00:0001::1%25eth0]:8443"),
+    ],
+)
+def test_production_rejects_embedded_ipv6_loopback_and_metadata_endpoints(
+    endpoint_key: str, bypass_url: str
+) -> None:
+    overlay = _load_overlay("production")
+    overlay["endpoints"][endpoint_key] = bypass_url
+    resolver = _dummy_resolver_for(overlay)
+
+    result = validate_overlay(overlay, secret_resolver=resolver, require_resolver=True)
+    assert result.valid is False
+    assert any(
+        issue.field == f"endpoints.{endpoint_key}"
+        and issue.code == ErrorCode.LOOPBACK_ENDPOINT_REJECTED.value
+        for issue in result.issues
+    )
+    with pytest.raises(StartupValidationError):
+        assert_startup_overlay_valid(overlay, secret_resolver=resolver)
+
+
+@pytest.mark.parametrize(
+    "bypass_url",
+    [
+        "https://[64:ff9b::127.0.0.1]:8443",
+        "https://[64:ff9b::169.254.169.254]:8443",
+        "https://[::127.0.0.1]:8443",
+        "https://[2002:7f00:0001::1]:8443",
+        "https://[2001:0000:4136:e378:8000:63bf:80ff:fffe]:8443",
+        "https://[64:ff9b::127.0.0.1%25eth0]:8443",
+    ],
+)
+def test_staging_rejects_embedded_ipv6_loopback_and_metadata_endpoints(
+    bypass_url: str,
+) -> None:
+    overlay = _load_overlay("staging")
+    overlay["endpoints"]["api_url"] = bypass_url
+    result = validate_overlay(overlay, secret_resolver=_dummy_resolver_for(overlay))
+    assert result.valid is False
+    assert any(
+        issue.field == "endpoints.api_url"
+        and issue.code == ErrorCode.LOOPBACK_ENDPOINT_REJECTED.value
+        for issue in result.issues
+    )
+
+
+@pytest.mark.parametrize(
+    "valid_url",
+    [
+        "https://api.prod.uad.example",
+        "https://198.51.100.10:8443",
+        "https://10.20.30.40:8443",
+        "https://[2606:2800:220:1:248:1893:25c8:1946]:8443",
+        "https://[2001:db8::1]:8443",
+        "https://[64:ff9b::198.51.100.10]:8443",
+        "https://[64:ff9b:1::198.51.100.10]:8443",
+        "https://[::ffff:198.51.100.10]:8443",
+        "https://[2002:c633:640a::1]:8443",
+        "https://[2001:0000:4136:e378:8000:63bf:3fff:fdd2]:8443",
+        "https://[2001:db8::5efe:198.51.100.10]:8443",
+    ],
+)
+def test_production_allows_non_loopback_ip_and_transition_endpoints(
+    valid_url: str,
+) -> None:
+    overlay = _load_overlay("production")
+    overlay["endpoints"]["api_url"] = valid_url
+    result = validate_overlay(
+        overlay,
+        secret_resolver=_dummy_resolver_for(overlay),
+        require_resolver=True,
+    )
+    assert result.valid is True, result.issues
+
+
+@pytest.mark.parametrize(
     "tls_patch,expected_code",
     [
         ({"enabled": False}, ErrorCode.TLS_DISABLED.value),
