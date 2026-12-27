@@ -155,7 +155,7 @@ class AuthorizationPolicyEngine:
         boundaries. Unknown routes deny (404), known-but-unlisted methods
         deny (403): only an explicit matrix entry allows.
         """
-        self.derive_role(principal)  # freshness + role; raises PolicyDenied
+        role = self.derive_role(principal)  # freshness + role; raises PolicyDenied
         PrincipalKind, authorize = _boundaries()
         CollectorServicePrincipal, _ = _identity_principals()
 
@@ -163,14 +163,26 @@ class AuthorizationPolicyEngine:
         principal_device_id = (
             principal.device_id if isinstance(principal, CollectorServicePrincipal) else None
         )
+        if (
+            isinstance(principal, CollectorServicePrincipal)
+            and device_id is not None
+            and device_id != principal.device_id
+        ):
+            raise PolicyDenied("UAD_AUTH_FORBIDDEN", "device_binding_mismatch")
+
+        effective_scopes = (
+            principal.scopes - {"tenant:admin"}
+            if role != PolicyRole.ADMIN and isinstance(principal.scopes, (set, frozenset))
+            else principal.scopes
+        )
         decision = authorize(
             principal_kind=principal_kind,
-            scopes=principal.scopes,
+            scopes=effective_scopes,
             method=method,
             path=path,
             principal_tenant_id=principal.tenant_id,
             context_tenant_id=context_tenant_id,
-            device_id=device_id if device_id is not None else principal_device_id,
+            device_id=principal_device_id,
             target_device_id=target_device_id,
         )
         if decision.allowed:

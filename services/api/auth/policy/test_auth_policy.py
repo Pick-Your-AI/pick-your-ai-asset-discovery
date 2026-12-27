@@ -17,11 +17,13 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[4]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from services.api.architecture.contracts import boundaries  # noqa: E402
 from services.api.architecture.contracts.api_errors import validate_error_envelope  # noqa: E402
 from services.api.auth.identity import (  # noqa: E402
     IdentityRecord,
@@ -507,3 +509,209 @@ class TestAuthPolicy(unittest.TestCase):
             fixtures["deny_by_default"]["cross_tenant_object"],
             fixtures["deny_by_default"]["missing_object"],
         )
+
+    # ---------------------------------------------- device binding & roles
+
+    def test_collector_caller_device_id_cannot_override_verified_binding(self):
+        collector = self._principal("enrolled_collector")
+        member = self._principal("member")
+        obs_a = f"/api/v1/tenants/{self.tenant_a}/observations"
+        inst_a = f"/api/v1/tenants/{self.tenant_a}/installations"
+        devices_a = f"/api/v1/tenants/{self.tenant_a}/devices"
+
+        for path in (obs_a, inst_a):
+            with self.subTest(path=path, case="caller_device_id_matches_target_but_not_principal"):
+                denial = self._denied(
+                    lambda: self.engine.authorize_endpoint(
+                        principal=collector,
+                        method="POST",
+                        path=path,
+                        context_tenant_id=self.tenant_a,
+                        device_id=self.device_b,
+                        target_device_id=self.device_b,
+                    ),
+                    "UAD_AUTH_FORBIDDEN",
+                )
+                self.assertEqual(denial.http_status, 403)
+                self.assertEqual(denial.audit_reason, "device_binding_mismatch")
+                distinct_req_id = "99999999-9999-4999-8999-999999999999"
+                document = denial.to_problem(distinct_req_id)
+                validate_error_envelope(document)
+                self.assertEqual(document["details"], {})
+                rendered = json.dumps(document)
+                self.assertNotIn("device_binding_mismatch", rendered)
+                self.assertNotIn(self.device_a, rendered)
+                self.assertNotIn(self.device_b, rendered)
+
+            with self.subTest(path=path, case="caller_device_id_mismatch_with_valid_target"):
+                denial = self._denied(
+                    lambda: self.engine.authorize_endpoint(
+                        principal=collector,
+                        method="POST",
+                        path=path,
+                        context_tenant_id=self.tenant_a,
+                        device_id=self.device_b,
+                        target_device_id=self.device_a,
+                    ),
+                    "UAD_AUTH_FORBIDDEN",
+                )
+                self.assertEqual(denial.audit_reason, "device_binding_mismatch")
+
+            with self.subTest(path=path, case="empty_caller_device_id_denied"):
+                denial = self._denied(
+                    lambda: self.engine.authorize_endpoint(
+                        principal=collector,
+                        method="POST",
+                        path=path,
+                        context_tenant_id=self.tenant_a,
+                        device_id="",
+                        target_device_id="",
+                    ),
+                    "UAD_AUTH_FORBIDDEN",
+                )
+                self.assertEqual(denial.audit_reason, "device_binding_mismatch")
+
+            with self.subTest(path=path, case="matching_caller_device_id_and_target_allowed"):
+                self.engine.authorize_endpoint(
+                    principal=collector,
+                    method="POST",
+                    path=path,
+                    context_tenant_id=self.tenant_a,
+                    device_id=self.device_a,
+                    target_device_id=self.device_a,
+                )
+
+            with self.subTest(path=path, case="matching_caller_device_id_wrong_target_denied"):
+                denial = self._denied(
+                    lambda: self.engine.authorize_endpoint(
+                        principal=collector,
+                        method="POST",
+                        path=path,
+                        context_tenant_id=self.tenant_a,
+                        device_id=self.device_a,
+                        target_device_id=self.device_b,
+                    ),
+                    "UAD_AUTH_FORBIDDEN",
+                )
+                self.assertEqual(denial.audit_reason, "device_id_mismatch")
+
+        # Non-device-bound collector route also rejects a mismatched caller device_id.
+        collector_read = self._principal(
+            "enrolled_collector", scopes=["ingest:write", "tenant:read"]
+        )
+        denial = self._denied(
+            lambda: self.engine.authorize_endpoint(
+                principal=collector_read,
+                method="GET",
+                path=devices_a,
+                context_tenant_id=self.tenant_a,
+                device_id=self.device_b,
+            ),
+            "UAD_AUTH_FORBIDDEN",
+        )
+        self.assertEqual(denial.audit_reason, "device_binding_mismatch")
+
+        # Interactive user cannot inject an untrusted caller device_id into boundaries.authorize.
+        observed_device_ids: list[str | None] = []
+        original_authorize = boundaries.authorize
+
+        def capture_authorize(**kwargs):
+            observed_device_ids.append(kwargs["device_id"])
+            return original_authorize(**kwargs)
+
+        with patch.object(boundaries, "authorize", side_effect=capture_authorize):
+            self.engine.authorize_endpoint(
+                principal=member,
+                method="GET",
+                path=devices_a,
+                context_tenant_id=self.tenant_a,
+                device_id=self.device_b,
+            )
+        self.assertEqual(observed_device_ids, [None])
+
+    def test_demoted_membership_strips_stale_admin_scope_on_endpoint_auth(self):
+        admin = self._principal("admin")
+        collector_with_admin = self._principal(
+            "enrolled_collector", scopes=["ingest:write", "tenant:admin"]
+        )
+        devices_a = f"/api/v1/tenants/{self.tenant_a}/devices"
+        admin_path = f"/api/v1/tenants/{self.tenant_a}/admin"
+        obs_a = f"/api/v1/tenants/{self.tenant_a}/observations"
+        admin_rule = boundaries.RouteRule(
+            template=f"{boundaries.TENANT_PREFIX}/admin",
+            plane=boundaries.Plane.PRIVATE_USER_DEVICE,
+            methods={
+                "POST": boundaries.RouteAccess(
+                    "tenant:admin",
+                    frozenset({boundaries.PrincipalKind.INTERACTIVE_USER}),
+                    "write",
+                )
+            },
+        )
+
+        # Active admin retains tenant:admin scope and passes an admin-scoped route.
+        with patch.object(boundaries, "ROUTE_RULES", boundaries.ROUTE_RULES + (admin_rule,)):
+            self.engine.authorize_endpoint(
+                principal=admin,
+                method="POST",
+                path=admin_path,
+                context_tenant_id=self.tenant_a,
+            )
+
+        # Demote the membership in the authoritative store while the token still holds tenant:admin.
+        self.membership_store.register(
+            MembershipRecord(
+                subject_id=self.subject_admin,
+                tenant_id=self.tenant_a,
+                role="member",
+            )
+        )
+        self.assertEqual(self.engine.derive_role(admin), PolicyRole.MEMBER)
+
+        seen_scopes: list[frozenset[str]] = []
+        original_authorize = boundaries.authorize
+
+        def capture_authorize(**kwargs):
+            seen_scopes.append(frozenset(kwargs["scopes"]))
+            return original_authorize(**kwargs)
+
+        with patch.object(boundaries, "authorize", side_effect=capture_authorize):
+            # Non-admin route still succeeds with the remaining verified scopes.
+            self.engine.authorize_endpoint(
+                principal=admin,
+                method="GET",
+                path=devices_a,
+                context_tenant_id=self.tenant_a,
+            )
+            # Collector principal carrying tenant:admin also has it stripped.
+            self.engine.authorize_endpoint(
+                principal=collector_with_admin,
+                method="POST",
+                path=obs_a,
+                context_tenant_id=self.tenant_a,
+                target_device_id=self.device_a,
+            )
+
+        self.assertEqual(len(seen_scopes), 2)
+        self.assertNotIn("tenant:admin", seen_scopes[0])
+        self.assertIn("tenant:read", seen_scopes[0])
+        self.assertNotIn("tenant:admin", seen_scopes[1])
+        self.assertIn("ingest:write", seen_scopes[1])
+
+        # Admin-scoped route fails closed for the demoted principal with a non-leaking envelope.
+        with patch.object(boundaries, "ROUTE_RULES", boundaries.ROUTE_RULES + (admin_rule,)):
+            denial = self._denied(
+                lambda: self.engine.authorize_endpoint(
+                    principal=admin,
+                    method="POST",
+                    path=admin_path,
+                    context_tenant_id=self.tenant_a,
+                ),
+                "UAD_AUTH_FORBIDDEN",
+            )
+        self.assertEqual(denial.http_status, 403)
+        self.assertEqual(denial.audit_reason, "missing_required_scope")
+        document = denial.to_problem(REQ_ID)
+        validate_error_envelope(document)
+        self.assertEqual(document["details"], {})
+        self.assertNotIn("missing_required_scope", json.dumps(document))
