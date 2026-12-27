@@ -130,6 +130,35 @@ def test_ingested_at_outside_store_bounds_is_rejected_per_record(tmp_path):
     assert e.sink.count() == 2
 
 
+class StoreWithItsOwnClock(ep.SqliteObservationSink):
+    """PostgreSQL runs on another host, so its clock can differ from the API's."""
+
+    def persist(self, rows):
+        return super().persist([(*row[:9], self.now.isoformat()) for row in rows])
+
+
+@pytest.mark.parametrize("store_ahead, ingested_at, expected", [
+    (timedelta(minutes=10), "2026-06-01T12:10:00Z", "accepted"),    # API clock slow: the store can hold it
+    (timedelta(minutes=-10), "2026-06-01T12:00:00Z", "rejected"),   # API clock fast: the store cannot
+])
+def test_the_store_clock_decides_about_ingested_at(tmp_path, store_ahead, ingested_at, expected):
+    e = endpoint(tmp_path)
+    e.sink = StoreWithItsOwnClock(str(tmp_path / "other-host.sqlite"))
+    e.sink.now = NOW + store_ahead
+    r = post(e, body([record(1), record(2, ingested_at=ingested_at)]))
+    assert [x["status"] for x in r.body["records"]] == ["accepted", expected]
+    assert e.sink.count() == r.body["receipt"]["counts"]["accepted"]
+    assert r.body["receipt"]["received_at"] == NOW.isoformat()  # the receipt keeps the API clock
+
+
+def test_a_refused_copy_does_not_stand_in_for_a_later_one(tmp_path):
+    e = endpoint(tmp_path)
+    ahead = record(1, ingested_at="2026-06-01T12:10:00Z")
+    r = post(e, body([ahead, record(1), ahead]))
+    assert [x["status"] for x in r.body["records"]] == ["rejected", "accepted", "duplicate"]
+    assert e.sink.count() == 1
+
+
 # --- duplicate retry -----------------------------------------------------------------
 def test_duplicate_retry_returns_the_same_observation_ids_and_writes_nothing(tmp_path):
     e = endpoint(tmp_path)
