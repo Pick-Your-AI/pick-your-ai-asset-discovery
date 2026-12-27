@@ -28,6 +28,7 @@ import math
 import os
 from pathlib import Path
 import secrets
+import socket
 from typing import Any, Protocol
 from urllib.parse import parse_qsl
 import uuid
@@ -1048,7 +1049,7 @@ class ApiHttpHandler(BaseHTTPRequestHandler):
             declared = ""
             length = -1
         else:
-            declared = (cl_values[0] or "").strip()
+            declared = (cl_values[0] or "").strip(" \t")  # the only padding HTTP allows
             try:
                 length = int(declared) if declared.isascii() and declared.isdigit() else -1
             except ValueError:  # more digits than int() accepts
@@ -1087,9 +1088,23 @@ def _request_timeout_from_env() -> float:
         value = float(raw)
     except ValueError:
         raise ValueError(f"{_REQUEST_TIMEOUT_ENV} must be a number of seconds") from None
-    if not math.isfinite(value) or value <= 0:
-        raise ValueError(f"{_REQUEST_TIMEOUT_ENV} must be a positive number of seconds")
-    return value
+    return _usable_timeout(value, _REQUEST_TIMEOUT_ENV)
+
+
+def _usable_timeout(value: float, name: str) -> float:
+    """Return ``value`` if a socket accepts it as a positive timeout, else raise ``ValueError``.
+
+    The timeout is set on every new connection, so a value that only the
+    socket refuses would pass the start and then break every request.
+    """
+    try:
+        with socket.socket() as probe:
+            probe.settimeout(value)
+        if not isinstance(value, bool) and value > 0:
+            return value
+    except (TypeError, ValueError, OverflowError):
+        pass
+    raise ValueError(f"{name} must be a positive number of seconds that a socket accepts")
 
 
 def serve_api(
@@ -1107,8 +1122,8 @@ def serve_api(
     """
     if request_timeout is None:
         request_timeout = _request_timeout_from_env()
-    elif isinstance(request_timeout, bool) or not math.isfinite(request_timeout) or request_timeout <= 0:
-        raise ValueError("request_timeout must be a positive number of seconds")
+    else:
+        request_timeout = _usable_timeout(request_timeout, "request_timeout")
 
     class _BoundApiHandler(ApiHttpHandler):
         pass

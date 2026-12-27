@@ -138,18 +138,32 @@ def test_request_timeout_comes_from_the_environment(runtime, monkeypatch) -> Non
         assert httpd.RequestHandlerClass.timeout == 7.5
     finally:
         httpd.server_close()
-    for bad in ("0", "-1", "nan", "inf", "soon"):
+    for bad in ("0", "-1", "nan", "inf", "soon", "1e10"):
         monkeypatch.setenv("UAD_API_REQUEST_TIMEOUT_SECONDS", bad)
         with pytest.raises(ValueError):
             serve_api(runtime["app"])
-    with pytest.raises(ValueError):
-        serve_api(runtime["app"], request_timeout=0)
+    for bad in (0, 1e10, 10**400, "30"):
+        with pytest.raises(ValueError, match="request_timeout must be"):
+            serve_api(runtime["app"], request_timeout=bad)
 
 
 # 3. Deeply nested JSON
 
-def test_private_route_too_deep_for_the_parser_answers_400(runtime) -> None:
+def _exhaust_the_decoder(monkeypatch, body: bytes) -> None:
+    """Make the decoder give up on ``body``. How deep it can really read depends on the Python version."""
+    loads = json.loads
+
+    def limited(text, *args, **kwargs):
+        if text in (body, body.decode()):
+            raise RecursionError("maximum recursion depth exceeded")
+        return loads(text, *args, **kwargs)
+
+    monkeypatch.setattr(json, "loads", limited)
+
+
+def test_private_route_too_deep_for_the_parser_answers_400(runtime, monkeypatch) -> None:
     body = ('{"purpose":' + _nested(100_000) + "}").encode()
+    _exhaust_the_decoder(monkeypatch, body)
     res = runtime["app"].dispatch("POST", CONSENTS, headers=_headers(runtime["user"]), body=body)
     assert res.status == 400
     assert res.json()["code"] == "UAD_REQ_INVALID_FORMAT"
@@ -166,11 +180,12 @@ def test_private_route_deeper_than_the_bound_answers_400(runtime) -> None:
     assert res_ok.status == 201, res_ok.body
 
 
-def test_observation_batch_too_deep_for_the_parser_answers_400(runtime) -> None:
+def test_observation_batch_too_deep_for_the_parser_answers_400(runtime, monkeypatch) -> None:
     body = (
         '{"batch_version":"1.0.0","batch_id":"' + str(uuid.uuid4()) + '","observations":['
         + _nested(100_000) + "]}"
     ).encode()
+    _exhaust_the_decoder(monkeypatch, body)
     res = _fresh_app(runtime).dispatch(
         "POST", obs_http.ROUTE, headers=_headers(runtime["collector"]), body=body
     )
@@ -225,6 +240,30 @@ def test_whitespace_padded_content_length_is_accepted_consistently(runtime) -> N
     assert ep_res.status == 202
 
 
+@pytest.mark.parametrize(
+    ("padding", "allowed"),
+    [(" ", True), ("\t", True), *((char, False) for char in "\x0b\x0c\x1c\x1d\x1e\x1f\x85\xa0")],
+)
+def test_only_space_and_tab_may_pad_content_length(runtime, padding: str, allowed: bool) -> None:
+    app = _fresh_app(runtime)
+    server = _Server(app)
+    try:
+        for template in ("{pad}{n}", "{n}{pad}"):
+            payload = json.dumps(
+                {"batch_version": "1.0.0", "batch_id": str(uuid.uuid4()), "observations": [_observation()]}
+            ).encode()
+            headers = _headers(runtime["collector"])
+            headers["Content-Length"] = template.format(pad=padding, n=len(payload))
+            lines = "".join(f"{name}: {value}\r\n" for name, value in headers.items())
+            reply = server.raw(f"POST {obs_http.ROUTE} HTTP/1.1\r\nHost: x\r\n{lines}\r\n".encode("latin-1") + payload)
+            assert _status_and_body(reply)[0] == (202 if allowed else 400)
+            direct = app.observations_endpoint.handle("POST", headers, payload)
+            assert direct.status == (202 if allowed else 413)
+    finally:
+        server.close()
+    assert app.observations_endpoint.sink.count() == (2 if allowed else 0)
+
+
 @pytest.mark.parametrize("depth", [DEPTH_BOUND, 2_000])
 def test_deep_raw_value_is_rejected_per_record(runtime, depth: int) -> None:
     app = _fresh_app(runtime)
@@ -247,12 +286,13 @@ def test_deep_raw_value_is_rejected_per_record(runtime, depth: int) -> None:
     assert sink.count() == 1
 
 
-def test_endpoint_refuses_unparsable_depth_as_malformed_batch(runtime) -> None:
+def test_endpoint_refuses_unparsable_depth_as_malformed_batch(runtime, monkeypatch) -> None:
     endpoint = _fresh_app(runtime).observations_endpoint
     body = (
         '{"batch_version":"1.0.0","batch_id":"' + str(uuid.uuid4()) + '","observations":['
         + _nested(100_000) + "]}"
     ).encode()
+    _exhaust_the_decoder(monkeypatch, body)
     res = endpoint.handle(
         "POST",
         {"Content-Type": "application/json", "Authorization": f"Bearer {runtime['collector']}"},
